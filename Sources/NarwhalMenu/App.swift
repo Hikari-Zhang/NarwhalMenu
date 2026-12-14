@@ -23,7 +23,7 @@ final class NarwhalApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         installShortcuts()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
-            button.image = Mark.image(21, template: true)
+            button.image = Mark.normalStatus
             button.imagePosition = .imageLeading
             button.setAccessibilityLabel("NarwhalMenu")
             button.action = #selector(togglePanel)
@@ -203,7 +203,7 @@ final class NarwhalApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         Self.updateStatus(button, model: model)
     }
 
-    static func updateStatus(_ button: NSButton, model: Monitor) {
+    static func updateStatus(_ button: NSStatusBarButton, model: Monitor) {
         let dimmed = model.mode != .demo && (model.failure != nil || model.stale)
         let title: String
         let hint: String
@@ -224,8 +224,12 @@ final class NarwhalApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             hint = model.busy ? "正在同步…" : "连接独角鲸云"
         }
         button.title = title
-        // Keep the template icon adaptive and the button clickable while data is stale.
-        button.alphaValue = dimmed ? 0.45 : 1
+        // Swap template images so the menu bar redraws even when the title stays empty.
+        let icon = dimmed ? Mark.dimmedStatus : Mark.normalStatus
+        if button.image !== icon {
+            button.image = icon
+            button.needsDisplay = true
+        }
         button.setAccessibilityHelp(hint)
         button.toolTip = "NarwhalMenu · " + hint + (model.snapshot.map { "\n更新于 " + $0.fetched.formatted() } ?? "")
     }

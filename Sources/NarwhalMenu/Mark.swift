@@ -1,7 +1,10 @@
 import AppKit
 
 enum Mark {
-    static func image(_ size: CGFloat, template: Bool = false) -> NSImage {
+    @MainActor static let normalStatus = image(21, template: true)
+    @MainActor static let dimmedStatus = image(21, template: true, opacity: 0.45)
+
+    static func image(_ size: CGFloat, template: Bool = false, opacity: CGFloat = 1) -> NSImage {
         let image = NSImage(size: .init(width: size, height: size), flipped: false) { _ in
             let inset: CGFloat = template ? 0 : 10
             let tx = NSAffineTransform()
@@ -31,7 +34,7 @@ enum Mark {
             p.close()
             p.appendOval(in: .init(x: 69, y: 44, width: 9, height: 9))
             p.windingRule = .evenOdd
-            (template ? NSColor.black : NSColor.white).setFill()
+            (template ? NSColor.black.withAlphaComponent(opacity) : NSColor.white).setFill()
             p.fill()
             if !template {
                 let fin = NSBezierPath()

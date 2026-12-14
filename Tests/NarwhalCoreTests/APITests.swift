@@ -251,7 +251,19 @@ final class RefreshTests: XCTestCase {
     func testMenuIconDimsOnStaleDataAndFailureAndRecovers() async throws {
         _ = NSApplication.shared
         let (m, _, _) = monitor(failingOn: 3)
-        let button = NSButton()
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        defer { NSStatusBar.system.removeStatusItem(item) }
+        let button = try XCTUnwrap(item.button)
+        func iconOpacity() throws -> CGFloat {
+            let image = try XCTUnwrap(button.image)
+            XCTAssertTrue(image.isTemplate)
+            XCTAssertEqual(button.alphaValue, 1)
+            let data = try XCTUnwrap(image.tiffRepresentation)
+            let pixels = try XCTUnwrap(NSBitmapImageRep(data: data))
+            // Sample the solid center of the whale, away from its outline and eye.
+            let center = try XCTUnwrap(pixels.colorAt(x: pixels.pixelsWide / 2, y: pixels.pixelsHigh / 2))
+            return center.alphaComponent
+        }
         m.onChange = { [weak m] in
             if let m { NarwhalApp.updateStatus(button, model: m) }
         }
@@ -260,29 +272,28 @@ final class RefreshTests: XCTestCase {
         let last = try XCTUnwrap(m.snapshot?.fetched)
         m.panelClosed()
         m.tick(at: last.addingTimeInterval(599))
-        XCTAssertEqual(button.alphaValue, 1)
+        XCTAssertEqual(try iconOpacity(), 1, accuracy: 0.01)
         let normalTitle = button.title
         m.tick(at: last.addingTimeInterval(600))
-        XCTAssertLessThan(button.alphaValue, 1)
-        XCTAssertGreaterThan(button.alphaValue, 0)
+        XCTAssertEqual(try iconOpacity(), 0.45, accuracy: 0.01)
         XCTAssertTrue(button.isEnabled)
         XCTAssertEqual(button.title, "")
         XCTAssertTrue(button.toolTip?.contains("数据已过期") == true)
 
         m.panelOpened(at: last.addingTimeInterval(601))
         try await waitForResult(m)
-        XCTAssertEqual(button.alphaValue, 1)
+        XCTAssertEqual(try iconOpacity(), 1, accuracy: 0.01)
         XCTAssertEqual(button.title, normalTitle)
         m.refresh()
         try await waitForResult(m)
         XCTAssertFalse(m.stale)
         XCTAssertEqual(m.failure, .server(500))
-        XCTAssertLessThan(button.alphaValue, 1)
+        XCTAssertEqual(try iconOpacity(), 0.45, accuracy: 0.01)
         XCTAssertTrue(button.isEnabled)
         XCTAssertEqual(button.title, "")
         m.refresh()
         try await waitForResult(m)
-        XCTAssertEqual(button.alphaValue, 1)
+        XCTAssertEqual(try iconOpacity(), 1, accuracy: 0.01)
         XCTAssertEqual(button.title, normalTitle)
         m.panelClosed()
     }
