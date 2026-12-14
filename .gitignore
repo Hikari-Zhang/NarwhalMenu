@@ -1,0 +1,29 @@
+# Swift Package Manager and local builds
+.build/
+.swiftpm/
+/build/
+/dist/
+DerivedData/
+
+# Xcode user settings and build results
+xcuserdata/
+*.xcuserstate
+*.xcresult/
+*.xcarchive/
+*.dSYM/
+
+# macOS metadata
+.DS_Store
+._*
+
+# Local configuration and signing credentials
+.env*
+*.p12
+*.p8
+*.mobileprovision
+*.provisionprofile
+
+# Local diagnostics
+*.log
+*.profraw
+*.profdata
