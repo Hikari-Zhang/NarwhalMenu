@@ -200,13 +200,18 @@ final class NarwhalApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func updateStatus() {
         guard let button = item?.button else { return }
+        Self.updateStatus(button, model: model)
+    }
+
+    static func updateStatus(_ button: NSButton, model: Monitor) {
+        let dimmed = model.mode != .demo && (model.failure != nil || model.stale)
         let title: String
         let hint: String
         if model.mode == .demo {
             title = ""
             hint = "演示模式"
-        } else if model.failure != nil || model.stale {
-            title = " ?"
+        } else if dimmed {
+            title = ""
             hint = model.failure?.message ?? "数据已过期"
         } else if model.mode == .live && model.snapshot == nil {
             title = ""
@@ -219,6 +224,9 @@ final class NarwhalApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             hint = model.busy ? "正在同步…" : "连接独角鲸云"
         }
         button.title = title
+        // Keep the template icon adaptive and the button clickable while data is stale.
+        button.alphaValue = dimmed ? 0.45 : 1
+        button.setAccessibilityHelp(hint)
         button.toolTip = "NarwhalMenu · " + hint + (model.snapshot.map { "\n更新于 " + $0.fetched.formatted() } ?? "")
     }
 }

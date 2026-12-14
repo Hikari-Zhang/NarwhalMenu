@@ -248,6 +248,45 @@ final class RefreshTests: XCTestCase {
         m.panelClosed()
     }
 
+    func testMenuIconDimsOnStaleDataAndFailureAndRecovers() async throws {
+        _ = NSApplication.shared
+        let (m, _, _) = monitor(failingOn: 3)
+        let button = NSButton()
+        m.onChange = { [weak m] in
+            if let m { NarwhalApp.updateStatus(button, model: m) }
+        }
+        m.panelOpened()
+        try await waitForResult(m)
+        let last = try XCTUnwrap(m.snapshot?.fetched)
+        m.panelClosed()
+        m.tick(at: last.addingTimeInterval(599))
+        XCTAssertEqual(button.alphaValue, 1)
+        let normalTitle = button.title
+        m.tick(at: last.addingTimeInterval(600))
+        XCTAssertLessThan(button.alphaValue, 1)
+        XCTAssertGreaterThan(button.alphaValue, 0)
+        XCTAssertTrue(button.isEnabled)
+        XCTAssertEqual(button.title, "")
+        XCTAssertTrue(button.toolTip?.contains("数据已过期") == true)
+
+        m.panelOpened(at: last.addingTimeInterval(601))
+        try await waitForResult(m)
+        XCTAssertEqual(button.alphaValue, 1)
+        XCTAssertEqual(button.title, normalTitle)
+        m.refresh()
+        try await waitForResult(m)
+        XCTAssertFalse(m.stale)
+        XCTAssertEqual(m.failure, .server(500))
+        XCTAssertLessThan(button.alphaValue, 1)
+        XCTAssertTrue(button.isEnabled)
+        XCTAssertEqual(button.title, "")
+        m.refresh()
+        try await waitForResult(m)
+        XCTAssertEqual(button.alphaValue, 1)
+        XCTAssertEqual(button.title, normalTitle)
+        m.panelClosed()
+    }
+
     func testErrorDoesNotMarkSnapshotFresh() async throws {
         let (m, calls, _) = monitor(failingOn: 2)
         m.panelOpened()
