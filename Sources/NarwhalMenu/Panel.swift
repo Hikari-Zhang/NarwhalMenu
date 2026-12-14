@@ -24,9 +24,15 @@ struct Panel: View {
     private var home: some View {
         VStack(spacing: 0) {
             HStack(spacing: 5) {
-                Image(nsImage: Mark.image(33))
-                Text(model.settings ? "连接与设置" : "NarwhalMenu")
-                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                Image(nsImage: Mark.image(33)).help("NarwhalMenu")
+                if model.settings {
+                    Text("连接与设置").font(.system(size: 16, weight: .bold))
+                } else {
+                    Picker("页签", selection: $model.shopping) {
+                        Text(model.mode == .disconnected ? "连接账号" : "我的 VPS").tag(false)
+                        Text("选购 VPS").tag(true)
+                    }.pickerStyle(.segmented).labelsHidden().frame(width: 166)
+                }
                 if model.mode == .demo {
                     Text("演示").font(.caption.bold()).padding(.horizontal, 7).padding(.vertical, 3)
                         .background(.orange.opacity(0.14), in: Capsule()).foregroundStyle(.orange)
@@ -35,27 +41,42 @@ struct Panel: View {
                 if model.settings {
                     Button("返回") { model.closeSettings() }.disabled(model.busy)
                 } else if model.mode != .disconnected {
-                    IconButton(symbol: "magnifyingglass", title: "搜索实例") {
-                        model.showSearch.toggle()
-                        if !model.showSearch { model.search = "" }
-                        find = model.showSearch
-                    }
-                    if model.busy { ProgressView().controlSize(.small).frame(width: 27) }
-                    else {
-                        IconButton(symbol: "arrow.clockwise", title: "立即刷新") { model.refresh() }
-                            .disabled(!model.canRefresh).keyboardShortcut("r")
+                    if !model.shopping {
+                        IconButton(symbol: "magnifyingglass", title: "搜索实例") {
+                            model.showSearch.toggle()
+                            if !model.showSearch { model.search = "" }
+                            find = model.showSearch
+                        }
+                        if model.busy { ProgressView().controlSize(.small).frame(width: 27) }
+                        else {
+                            IconButton(symbol: "arrow.clockwise", title: "立即刷新") { model.refresh() }
+                                .disabled(!model.canRefresh).keyboardShortcut("r")
+                        }
                     }
                     IconButton(symbol: "gearshape", title: "连接与设置") { model.settings = true }
                 }
             }.padding(.horizontal, 14).padding(.vertical, 10)
-            if model.mode == .disconnected || model.settings {
+            if model.shopping && !model.settings {
+                MarketPage(market: model.market, demo: model.mode == .demo)
+            } else if model.mode == .disconnected || model.settings {
                 ConnectionView(model: model).id(model.draftsID)
+            } else if model.needsKey && model.snapshot == nil {
+                ConnectionView(model: model, recovery: true).id(model.draftsID)
             } else {
                 dashboard
             }
             Divider()
             HStack(spacing: 7) {
-                if model.mode == .live, let snapshot = model.snapshot {
+                if model.shopping && !model.settings && model.mode != .demo {
+                    MarketTimestamp(market: model.market)
+                } else if model.needsKey || model.failure == .forbidden {
+                    Label(model.connectionStatus, systemImage: "lock.trianglebadge.exclamationmark")
+                        .foregroundStyle(.orange)
+                    if let snapshot = model.snapshot {
+                        Text("上次 " + snapshot.fetched.formatted(date: .omitted, time: .standard))
+                            .help(snapshot.fetched.formatted())
+                    }
+                } else if model.mode == .live, let snapshot = model.snapshot {
                     Circle().fill(model.stale || model.failure != nil ? .orange : mintInk).frame(width: 6, height: 6)
                     Text(model.stale ? "数据已过期" : "更新于")
                     Text(snapshot.fetched.formatted(date: .omitted, time: .standard)).monospacedDigit().help(snapshot.fetched.formatted(date: .abbreviated, time: .standard))
@@ -63,7 +84,7 @@ struct Panel: View {
                     Button("退出演示") { model.disconnect() }.buttonStyle(.link)
                 } else {
                     Image(systemName: "lock.shield")
-                    Text(model.mode == .live ? "已连接" : "未连接")
+                    Text(model.connectionStatus)
                 }
                 Spacer()
                 Link(destination: URL(string: "https://dash.fuckip.me/")!) {
@@ -105,7 +126,7 @@ struct Panel: View {
                 Image(systemName: "exclamationmark.triangle")
                 Text(failure.message).fixedSize(horizontal: false, vertical: true)
                 Spacer()
-                if failure == .authentication || failure == .forbidden {
+                if failure.requiresCredentials || failure == .forbidden {
                     Button("设置") { model.settings = true }
                 }
             }.font(.caption).padding(9).background(.orange.opacity(0.13), in: RoundedRectangle(cornerRadius: 8))
@@ -176,6 +197,7 @@ struct Panel: View {
 
 struct ConnectionView: View {
     @ObservedObject var model: Monitor
+    var recovery = false
     @State private var draft = ""
     @State private var confirm = false
     @AppStorage("monthlyScale") var scale = TrafficScale.binary
@@ -183,14 +205,22 @@ struct ConnectionView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
-                if !first {
+                if !first && !recovery {
                     RefreshPreference(model: model)
                     Picker("月流量换算", selection: $scale) {
                         ForEach(TrafficScale.allCases) { item in Text(item.rawValue).tag(item) }
                     }.disabled(model.mode == .demo)
                     Divider()
                 }
-                if first {
+                if recovery {
+                    VStack(spacing: 9) {
+                        Image(systemName: "key.fill").font(.system(size: 28)).foregroundStyle(ocean)
+                        Text("重新验证 API Key").font(.system(size: 19, weight: .bold))
+                        Text(model.failure?.message ?? "请重新验证密钥。")
+                            .font(.system(size: 12)).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    }.frame(maxWidth: .infinity).padding(.top, 8)
+                } else if first {
                     VStack(spacing: 8) {
                         Image(nsImage: Mark.image(76))
                         Text("连接独角鲸云").font(.system(size: 21, weight: .bold))
@@ -203,16 +233,17 @@ struct ConnectionView: View {
                 } label: {
                     HStack(spacing: 7) {
                         Image(systemName: "safari")
-                        Text("打开浏览器，使用 Google 等方式登录")
+                        Text(recovery ? "打开官网查看账号设置" : "打开浏览器，使用 Google 等方式登录")
                         Image(systemName: "arrow.up.right").font(.caption)
                     }.frame(maxWidth: .infinity, minHeight: 27)
                 }.controlSize(.large)
 
-                Text("首次连接需粘贴官网「账号设置」中的 API 密钥。已有密钥可直接使用，重新生成会使旧密钥失效。")
+                Text(recovery ? "从官网「账号设置」复制完整密钥。验证成功前，钥匙串中原有的密钥会保留。" :
+                        "首次连接需粘贴官网「账号设置」中的 API 密钥。已有密钥可直接使用，重新生成会使旧密钥失效。")
                     .font(.system(size: 12)).foregroundStyle(.secondary).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: 9) {
-                    SecureField(model.mode == .live ? "输入新 API Key 以更换账号" : "粘贴 API Key", text: $draft)
-                        .textFieldStyle(.roundedBorder).controlSize(.large).onSubmit { submit() }
+                    SecureField(model.mode == .live && !model.needsKey ? "输入新 API Key 以更换账号" : "粘贴完整 API Key", text: $draft)
+                        .textFieldStyle(.roundedBorder).controlSize(.large).disabled(model.busy).onSubmit { submit() }
                     if let error = model.connectionError {
                         Text(error).foregroundStyle(.red).font(.caption).fixedSize(horizontal: false, vertical: true)
                     }
@@ -226,7 +257,10 @@ struct ConnectionView: View {
                     Label("验证通过后，密钥只保存在本机钥匙串。", systemImage: "lock")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                if first {
+                if recovery {
+                    Button("重试已保存的密钥") { draft = ""; model.refresh() }
+                        .buttonStyle(.link).frame(maxWidth: .infinity).disabled(!model.canRefresh)
+                } else if first {
                     Button("先用示例数据体验") { model.demo() }.buttonStyle(.link)
                         .frame(maxWidth: .infinity).disabled(model.busy).padding(.top, 5)
                 } else if model.mode == .live {

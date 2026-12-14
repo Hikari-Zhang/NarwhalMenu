@@ -93,8 +93,9 @@ struct OperationLog {
 
 extension CloudFailure {
     var definitiveRejection: Bool {
+        if requiresCredentials { return true }
         switch self {
-        case .authentication, .forbidden, .rateLimited, .business: return true
+        case .forbidden, .rateLimited, .business: return true
         case .server(let status): return [400, 404, 405, 422].contains(status)
         default: return false
         }

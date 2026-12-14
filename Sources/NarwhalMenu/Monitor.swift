@@ -10,7 +10,18 @@ import NarwhalCore
     @Published private(set) var failure: CloudFailure?
     @Published private(set) var connectionError: String?
     @Published private(set) var now = Date()
-    @Published var settings = false
+    let market: Market
+    @Published var shopping = false { didSet { updateMarket() } }
+    @Published var settings = false { didSet { updateMarket() } }
+
+    private func updateMarket() {
+        if isVisible && shopping && !settings {
+            market.open(demo: mode == .demo)
+        } else {
+            market.close()
+        }
+    }
+
     @Published var expanded: UUID? {
         didSet { if console?.target.id != expanded { closeConsole() } }
     }
@@ -55,6 +66,7 @@ import NarwhalCore
         interval = Self.allowedSeconds.contains(saved) ? saved : 30
         self.vault = vault
         self.api = api
+        self.market = Market(api: api)
     }
 
     enum Filter: String, CaseIterable, Identifiable {
@@ -65,6 +77,16 @@ import NarwhalCore
     var running: Int { all.filter { $0.power == .running }.count }
     var issues: Int { all.filter { hasIssue($0) }.count }
     var stale: Bool { snapshot.map { now.timeIntervalSince($0.fetched) >= 600 } ?? false }
+    var needsKey: Bool { mode == .live && failure?.requiresCredentials == true }
+    var connectionStatus: String {
+        if busy && (connecting || snapshot == nil) { return "正在验证" }
+        if needsKey { return "验证未通过" }
+        if failure == .forbidden { return "访问受限" }
+        if failure != nil { return "同步失败" }
+        if mode == .live { return snapshot == nil ? "待验证" : "已连接" }
+        return "未连接"
+    }
+
     var canRefresh: Bool { operation == nil && !busy && (mode == .demo || (mode == .live && now >= retryAfter)) }
     var filtered: [Instance] {
         all.filter { vm in
@@ -107,12 +129,14 @@ import NarwhalCore
     func panelOpened(at date: Date = .now) {
         guard !isVisible else { return }
         isVisible = true
+        updateMarket()
         failedAt = nil
         tick(at: date)
     }
 
     func panelClosed() {
         isVisible = false
+        updateMarket()
         closeConsole()
         cancelOperation()
         draftsID = UUID()
@@ -165,8 +189,22 @@ import NarwhalCore
     }
 
     func connect(_ input: String) {
-        let proposed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !proposed.isEmpty, !busy, operation == nil, console == nil else { return }
+        guard !busy, operation == nil, console == nil else { return }
+        let padding = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{feff}\u{200b}"))
+        var proposed = input.trimmingCharacters(in: padding)
+        guard !proposed.isEmpty else { return }
+        // Accept a single copied Bearer header, but never forward extra header lines.
+        if let prefix = proposed.prefixMatch(of: #/(?i)(?:authorization:[ \t]*)?bearer[ \t]+/#) {
+            proposed = String(proposed[prefix.range.upperBound...]).trimmingCharacters(in: padding)
+        }
+        if proposed.count >= 2, let first = proposed.first, first == proposed.last, first == "\"" || first == "'" {
+            proposed = String(proposed.dropFirst().dropLast()).trimmingCharacters(in: padding)
+        }
+        guard !proposed.isEmpty, !proposed.contains("***"), !proposed.contains("..."),
+              proposed.utf8.allSatisfy({ (33...126).contains($0) }) else {
+            connectionError = CloudFailure.keyFormat.message
+            return
+        }
         if retryAfter > Date() { connectionError = "平台限流，请稍后再试。"; return }
         start(key: proposed, connecting: true)
     }
@@ -193,6 +231,7 @@ import NarwhalCore
                     catch { self.connectionError = "验证通过，但无法写入钥匙串。请解锁后重试。"; return }
                     self.actionNotice = nil
                     self.key = key
+                    self.shopping = false
                     self.mode = .live
                     self.resetList()
                     self.closeSettings()
@@ -214,7 +253,7 @@ import NarwhalCore
                 if connecting { self.connectionError = problem.message }
                 else {
                     self.failedAt = .now
-                    self.blocked = problem == .authentication || problem == .forbidden
+                    self.blocked = problem.requiresCredentials || problem == .forbidden
                     self.failure = problem
                     self.closeConsole()
                 }
@@ -261,6 +300,7 @@ import NarwhalCore
         actionNotice = nil
         needsSync = false
         snapshot = nil
+        shopping = false
         mode = .disconnected
         closeSettings()
         resetList()
@@ -396,7 +436,7 @@ extension Monitor {
         case .rateLimited(let seconds):
             retryAfter = Date().addingTimeInterval(Double(seconds))
             failure = issue
-        case .authentication, .forbidden:
+        case _ where issue.requiresCredentials || issue == .forbidden:
             blocked = true
             failure = issue
         default: break

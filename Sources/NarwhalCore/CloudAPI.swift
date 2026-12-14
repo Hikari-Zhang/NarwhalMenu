@@ -2,9 +2,21 @@ import Foundation
 
 public enum CloudFailure: Error, Equatable, Sendable {
     case authentication, forbidden, rateLimited(Int), network, malformed, incomplete, server(Int), business(Int)
+    case keyFormat, authorizationMissing, keyRejected
+
+    public var requiresCredentials: Bool {
+        switch self {
+        case .authentication, .keyFormat, .authorizationMissing, .keyRejected: true
+        default: false
+        }
+    }
+
     public var message: String {
         switch self {
-        case .authentication: "授权失效，请在设置中检查 API Key。"
+        case .authentication: "平台未通过身份验证，请核对当前 API Key。"
+        case .keyFormat: "密钥包含空格、隐藏符号或掩码，请复制完整的 API Key。"
+        case .authorizationMissing: "平台提示缺少认证信息，请检查网络代理是否移除了认证头。"
+        case .keyRejected: "平台明确拒绝了这把 API Key，请到官网核对当前密钥。"
         case .forbidden: "访问被拒绝，请检查账号权限。"
         case .rateLimited(let n): "平台限流，至少等待 \(n) 秒再刷新。"
         case .network: "无法连接独角鲸云，请检查网络。"
@@ -24,6 +36,20 @@ private final class BlockRedirects: NSObject, URLSessionTaskDelegate, Sendable {
 }
 
 private struct ResultCode: Decodable { let code: Int }
+
+private struct AuthenticationReply: Decodable {
+    let msg: String?
+
+    // Only map known server messages. Never display or log an arbitrary response body.
+    static func failure(_ data: Data) -> CloudFailure {
+        let reply = try? JSONDecoder().decode(Self.self, from: data)
+        switch reply?.msg?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "authorization required", "missing authorization header": return .authorizationMissing
+        case "invalid api key", "api key invalid", "api key expired", "api key revoked": return .keyRejected
+        default: return .authentication
+        }
+    }
+}
 private struct Payload<T: Decodable>: Decodable { let data: T }
 private struct Page: Decodable { let page, total: Int; let vms: [Instance] }
 private struct Profile: Decodable { let availableBalance: Decimal? }
@@ -34,25 +60,35 @@ public enum VMAction: String, Codable, Sendable {
 }
 
 public struct CloudAPI: Sendable {
-    private static let session: URLSession = {
+    private static func session(publicPlans: Bool) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
-        config.timeoutIntervalForRequest = 12
-        config.timeoutIntervalForResource = 25
+        config.timeoutIntervalForRequest = publicPlans ? 60 : 12
+        config.timeoutIntervalForResource = publicPlans ? 180 : 25
         return URLSession(configuration: config, delegate: BlockRedirects(), delegateQueue: nil)
-    }()
+    }
+    private static let accountSession = session(publicPlans: false)
+    private static let planSession = session(publicPlans: true)
     typealias Load = @Sendable (URLRequest) async throws -> (Data, URLResponse)
     private let load: Load
-    public init() { load = { try await Self.session.data(for: $0) } }
+    public init() {
+        load = { request in
+            let session = request.url == Route.plans.url ? Self.planSession : Self.accountSession
+            return try await session.data(for: request)
+        }
+    }
     init(load: @escaping Load) { self.load = load }
 
     private enum Route {
-        case instances(Int), profile, detail(UUID), action(UUID, VMAction)
+        case plans, instances(Int), profile, detail(UUID), action(UUID, VMAction)
         var url: URL {
             let origin = URL(string: "https://api.fuckip.me/api/v1")!
             switch self {
+            case .plans:
+                return origin.appending(path: "plans").appending(queryItems: [
+                    .init(name: "sort", value: "price_asc")])
             case .instances(let page):
                 return origin.appending(path: "vms").appending(queryItems: [
                     .init(name: "page", value: String(page)), .init(name: "page_size", value: "20")])
@@ -63,18 +99,22 @@ public struct CloudAPI: Sendable {
         }
     }
 
-    private func request(_ route: Route, key: String) async throws -> Data {
-        guard !key.isEmpty, key.utf8.allSatisfy({ (33...126).contains($0) }) else { throw CloudFailure.authentication }
+    private func request(_ route: Route, key: String?) async throws -> Data {
         try Task.checkCancellation()
         var request = URLRequest(url: route.url, cachePolicy: .reloadIgnoringLocalCacheData)
         if case .action = route { request.httpMethod = "POST" } else { request.httpMethod = "GET" }
-        request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        if case .plans = route {
+            request.timeoutInterval = 60
+        } else {
+            guard let key, !key.isEmpty, key.utf8.allSatisfy({ (33...126).contains($0) }) else { throw CloudFailure.keyFormat }
+            request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (bytes, response) = try await load(request)
         guard let http = response as? HTTPURLResponse else { throw CloudFailure.network }
         switch http.statusCode {
         case 200: break
-        case 401: throw CloudFailure.authentication
+        case 401: throw AuthenticationReply.failure(bytes)
         case 403: throw CloudFailure.forbidden
         case 429:
             let seconds = Int(http.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 60
@@ -84,17 +124,26 @@ public struct CloudAPI: Sendable {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         guard let result = try? decoder.decode(ResultCode.self, from: bytes) else { throw CloudFailure.malformed }
-        if result.code == 10002 { throw CloudFailure.authentication }
+        if result.code == 10002 { throw AuthenticationReply.failure(bytes) }
         guard result.code == 0 else { throw CloudFailure.business(result.code) }
         return bytes
     }
 
-    private func get<T: Decodable>(_ route: Route, key: String) async throws -> T {
+    private func get<T: Decodable>(_ route: Route, key: String?) async throws -> T {
         let bytes = try await request(route, key: key)
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         guard let payload = try? decoder.decode(Payload<T>.self, from: bytes) else { throw CloudFailure.malformed }
         return payload.data
+    }
+
+    public func plans() async throws -> [MarketPlan] {
+        struct Catalog: Decodable { let plans: [MarketPlan]; let total: Int }
+        let result: Catalog = try await get(.plans, key: nil)
+        try Task.checkCancellation()
+        guard result.plans.count == result.total, Set(result.plans.map(\.id)).count == result.total
+        else { throw CloudFailure.incomplete }
+        return result.plans
     }
 
     public func detail(_ id: UUID, key: String) async throws -> Instance {
@@ -136,10 +185,9 @@ public struct CloudAPI: Sendable {
             let profile: Profile = try await get(.profile, key: key)
             balance = profile.availableBalance
         } catch let failure as CloudFailure {
-            switch failure {
-            case .authentication, .rateLimited: throw failure
-            default: balance = nil
-            }
+            if failure.requiresCredentials { throw failure }
+            if case .rateLimited = failure { throw failure }
+            balance = nil
         } catch { balance = nil }
         try Task.checkCancellation()
         return Snapshot(instances: rows, balance: balance)
