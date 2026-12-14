@@ -32,10 +32,6 @@ final class NarwhalApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.behavior = .transient
         popover.animates = false
         popover.delegate = self
-        let available = (NSScreen.main?.visibleFrame.height ?? 760) - 32
-        let panel = Panel(model: model, height: max(350, min(550, available)))
-        let host = NSHostingController(rootView: panel)
-        popover.contentViewController = host
         model.onChange = { [weak self] in self?.updateStatus() }
         model.openBrowser = { [weak self] in self?.startBrowserConnection() }
         model.restore()
@@ -99,8 +95,20 @@ final class NarwhalApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc private func togglePanel() {
         if popover.isShown { popover.performClose(nil) } else { showPanel() }
     }
+    @objc private func statusItemScreenChanged(_ notification: Notification) {
+        showPanel()
+    }
+
     private func showPanel() {
-        guard let button = item?.button else { return }
+        guard let button = item?.button, let window = button.window else { return }
+        // At launch the status item can still be offscreen until AppKit places it.
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSWindow.didChangeScreenNotification, object: window)
+        guard let screen = window.screen else {
+            center.addObserver(self, selector: #selector(statusItemScreenChanged(_:)),
+                               name: NSWindow.didChangeScreenNotification, object: window)
+            return
+        }
         if guide != nil {
             guide?.close()
             guide = nil
@@ -108,6 +116,7 @@ final class NarwhalApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         NSApp.activate(ignoringOtherApps: true)
         if !popover.isShown {
+            Panel.prepare(popover, model: model, visibleHeight: screen.visibleFrame.height)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         }
         popover.contentViewController?.view.window?.makeKey()

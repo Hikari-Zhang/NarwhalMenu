@@ -3,8 +3,19 @@ import NarwhalCore
 
 struct Panel: View {
     @ObservedObject var model: Monitor
-    let height: CGFloat
+    let size: NSSize
     @FocusState private var find: Bool
+
+    static func prepare(_ popover: NSPopover, model: Monitor, visibleHeight: CGFloat) {
+        let size = NSSize(width: 398, height: max(350, min(550, visibleHeight - 32)))
+        if popover.contentViewController == nil || popover.contentSize != size {
+            popover.contentViewController = NSHostingController(rootView: Panel(model: model, size: size))
+        }
+        // AppKit positions the popover before SwiftUI lays out its fixed-size view.
+        // Without an explicit size it can anchor a 320 x 320 placeholder instead.
+        popover.contentSize = size
+    }
+
     var body: some View {
         Group {
             if let flow = model.operation {
@@ -15,7 +26,7 @@ struct Panel: View {
                 home
             }
         }
-        .frame(width: 398, height: height)
+        .frame(width: size.width, height: size.height)
         .background(LinearGradient(colors: [ocean.opacity(0.075), .clear], startPoint: .top, endPoint: .center))
         .background(Color(nsColor: .windowBackgroundColor))
         .tint(ocean)
