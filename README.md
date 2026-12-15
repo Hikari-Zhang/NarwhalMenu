@@ -7,7 +7,7 @@
 | [macOS 安装](#macos-安装) | macOS 14 及以上 | 点击菜单栏图标 | `⌘R` |
 | [Windows 安装](#windows-安装) | Windows 11 x64 | 单击任务栏右侧的托盘图标 | `Ctrl+R` |
 
-[快速开始](#快速开始) · [连接账号](#连接账号) · [监控与刷新](#监控与刷新) · [选购 VPS](#选购-vps) · [续费与重启](#续费与重启) · [快捷命令](#快捷命令) · [从源码构建](#从源码构建)
+[快速开始](#快速开始) · [连接账号](#连接账号) · [监控与刷新](#监控与刷新) · [选购 VPS](#选购-vps) · [续费与重启](#续费与重启) · [快捷命令](#快捷命令) · [从源码构建](#从源码构建) · [打包 DMG](#本地打包-dmg)
 
 ![macOS 离线演示，左侧为两台 VPS 的监控概览，右侧为在售 VPS 套餐筛选页](docs/images/narwhalmenu-demo.png)
 
@@ -15,8 +15,9 @@
 
 ### macOS 安装
 
-1. 解压与你的 Mac 芯片匹配的安装包，将 `NarwhalMenu.app` 拖到「应用程序」并打开。只有源码时，请先[构建 macOS 版](#构建-macos-版)。
-2. 点击屏幕顶部菜单栏的独角鲸图标。应用没有 Dock 主窗口。
+1. 选择与你的 Mac 芯片匹配的安装包。Apple 芯片选 `arm64`，Intel 选 `x86_64`。只有源码时，可先[本地打包 DMG](#本地打包-dmg)。
+2. 双击打开 DMG，把左侧的 `NarwhalMenu.app` 拖到右侧的「应用程序」文件夹，复制完成后推出磁盘映像。如果使用 ZIP，解压后把应用拖到「应用程序」。更新前请先退出旧版。
+3. 从「应用程序」打开 NarwhalMenu，点击屏幕顶部菜单栏的独角鲸图标。应用没有 Dock 主窗口。
 
 ### Windows 安装
 
@@ -149,6 +150,34 @@ open dist/NarwhalMenu.app
 [NarwhalCore](Sources/NarwhalCore/) 负责平台请求和实例数据解析，[NarwhalMenu](Sources/NarwhalMenu/) 使用 SwiftUI 和 AppKit 实现菜单栏界面，并负责刷新调度、控制台连接和操作确认。
 
 [自动化测试](Tests/NarwhalCoreTests/)使用模拟数据，无需真实 API Key。要单独核对线上列表与余额，可运行 [VerifyVPS.command](tools/VerifyVPS.command)。该工具只发送读取请求。输入 API Key 时，终端不会回显密钥。
+
+### 本地打包 DMG
+
+使用与构建 macOS 版相同的开发工具。双击 [tools/Release.command](tools/Release.command)，打包成功后会自动打开 `dist` 文件夹。也可以在项目根目录执行以下命令。
+
+```sh
+./tools/release.sh
+```
+
+脚本先运行测试，再在临时目录构建当前架构的应用。它会校验应用签名、解压 ZIP、只读挂载 DMG 并检查「应用程序」快捷方式。打包不会替换正在运行的 `dist/NarwhalMenu.app`，也不会上传文件。
+
+以 Apple 芯片上的 v0.5.1 为例，成功后会在 `dist/` 生成以下文件。同名安装包和校验清单会在下次成功打包时更新。
+
+| 文件 | 用途 |
+| --- | --- |
+| `NarwhalMenu-macOS-arm64-v0.5.1.dmg` | 拖拽安装 |
+| `NarwhalMenu-macOS-arm64-v0.5.1.zip` | 同一应用的压缩包 |
+| `SHA256SUMS.txt` | 本次 DMG 和 ZIP 的 SHA-256 校验值 |
+
+在项目根目录运行 `(cd dist && shasum -a 256 -c SHA256SUMS.txt)` 可复核两个文件。
+
+默认使用**本机临时签名**，适合自用。若要用 Developer ID 签名，请将下方示例替换为钥匙串中证书的完整名称。找不到证书时脚本会停止。
+
+```sh
+./tools/release.sh --identity "Developer ID Application: Your Name (TEAMID)"
+```
+
+Developer ID 模式会为应用启用强化运行时，并为应用和 DMG 签名，获取可信时间戳需要联网。两种模式都不自动提交公证。面向其他用户分发前，请参考 [Apple 的 macOS 软件公证说明](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)。
 
 ### 构建 Windows 版
 
