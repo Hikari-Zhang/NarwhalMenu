@@ -1,0 +1,225 @@
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
+using System.Windows.Media.Imaging;
+
+namespace Narwhal;
+
+internal sealed class Tray : IDisposable
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct PointPx { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MonitorInfo { public int Size; public Rect Bounds, Work; public int Flags; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Identifier { public int Size; public nint Window; public int Id; public Guid Guid; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct Notify
+    {
+        public int Size;
+        public nint Window;
+        public int Id, Flags, Message;
+        public nint Icon;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Tip;
+        public int State, Mask;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string Info;
+        public int Version;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string Title;
+        public int InfoFlags;
+        public Guid Guid;
+        public nint Balloon;
+    }
+    [DllImport("shell32", CharSet = CharSet.Unicode)] static extern bool Shell_NotifyIconW(int op, ref Notify data);
+    [DllImport("shell32")] static extern int Shell_NotifyIconGetRect(ref Identifier id, out Rect rect);
+    [DllImport("user32")] static extern bool GetCursorPos(out PointPx point);
+    [DllImport("user32")] static extern nint MonitorFromPoint(PointPx pt, int flags);
+    [DllImport("user32")] static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
+    [DllImport("shcore")] static extern int GetDpiForMonitor(nint monitor, int kind, out uint x, out uint y);
+    [DllImport("user32")] static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int w, int h, int flags);
+    [DllImport("user32")] static extern bool SetForegroundWindow(nint window);
+    [DllImport("user32")] static extern int RegisterWindowMessageW([MarshalAs(UnmanagedType.LPWStr)] string name);
+    [DllImport("user32")] static extern nint CreateIconFromResourceEx(byte[] data, int size, bool icon, int version, int w, int h, int flags);
+    [DllImport("user32")] static extern bool DestroyIcon(nint icon);
+    [DllImport("dwmapi")] static extern int DwmSetWindowAttribute(nint hwnd, int attr, ref int value, int size);
+
+    const int Callback = 0x8021;
+    readonly PanelWindow panel;
+    readonly HwndSource source;
+    readonly int taskbar = RegisterWindowMessageW("TaskbarCreated");
+    readonly ContextMenu menu = new();
+    Notify data;
+    (bool Dim, int Count, int Size)? current;
+    bool installed;
+    readonly DispatcherTimer retry = new() { Interval = TimeSpan.FromSeconds(3) };
+
+    public Tray(PanelWindow window)
+    {
+        panel = window;
+        var hwnd = new WindowInteropHelper(panel).EnsureHandle();
+        source = HwndSource.FromHwnd(hwnd)!;
+        source.AddHook(Hook);
+        int corner = 2;
+        DwmSetWindowAttribute(hwnd, 33, ref corner, 4);
+        data = new Notify
+        {
+            Size = Marshal.SizeOf<Notify>(),
+            Window = hwnd,
+            Id = 1,
+            Flags = 1 | 2 | 4 | 128,
+            Message = Callback,
+            Tip = "NarwhalMenu",
+            Title = "",
+            Info = ""
+        };
+        void Item(string name, Action run)
+        {
+            var item = new MenuItem { Header = name };
+            item.Click += (_, _) => panel.Dispatcher.InvokeAsync(run, DispatcherPriority.Background);
+            menu.Items.Add(item);
+        }
+        Item("我的 VPS", () => { Show(); panel.Home(); });
+        Item("选购 VPS", () => { Show(); panel.Shop(); });
+        Item("立即刷新", () => { Show(); panel.RefreshActive(); });
+        menu.Items.Add(new Separator());
+        Item("连接与设置", () => { Show(); panel.SettingsPage(); });
+        Item("打开官网控制台", () => Browse());
+        menu.Items.Add(new Separator());
+        Item("退出", () => Application.Current.Shutdown());
+        retry.Tick += (_, _) => Install();
+        Update(false, 0, "NarwhalMenu");
+    }
+
+    void Install()
+    {
+        installed = Shell_NotifyIconW(0, ref data) || Shell_NotifyIconW(1, ref data);
+        if (installed)
+        {
+            data.Version = 4;
+            Shell_NotifyIconW(4, ref data);
+            retry.Stop();
+        }
+        else retry.Start();
+    }
+
+    nint Hook(nint hwnd, int message, nint w, nint l, ref bool handled)
+    {
+        if (message == taskbar) Install();
+        if (message == 0x1a || message == 0x31a)
+            panel.Dispatcher.InvokeAsync(() => { App.ApplyTheme(); panel.Render(); });
+        if (message == 0x218 && w is 7 or 18) panel.Dispatcher.InvokeAsync(panel.Schedule);
+        if (message != Callback) return 0;
+        handled = true;
+        switch ((int)l & 65535)
+        {
+            case 0x400:
+            case 0x401: // NIN_SELECT / NIN_KEYSELECT
+                if (panel.IsVisible) panel.Hide();
+                else if (Environment.TickCount64 - panel.HiddenAt > 220) Show();
+                break;
+            case 0x7b:
+                panel.Hide();
+                SetForegroundWindow(hwnd);
+                menu.PlacementTarget = panel;
+                menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+                menu.IsOpen = true;
+                break;
+        }
+        return 0;
+    }
+
+    public void Show()
+    {
+        var id = new Identifier { Size = Marshal.SizeOf<Identifier>(), Window = data.Window, Id = 1 };
+        if (Shell_NotifyIconGetRect(ref id, out var anchor) != 0 || anchor.Right <= anchor.Left)
+        {
+            GetCursorPos(out var cursor);
+            anchor = new Rect { Left = cursor.X, Right = cursor.X, Top = cursor.Y, Bottom = cursor.Y };
+        }
+        var monitor = MonitorFromPoint(new PointPx { X = anchor.Left, Y = anchor.Top }, 2);
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (GetMonitorInfoW(monitor, ref info))
+        {
+            var work = info.Work;
+            double scale = GetDpiForMonitor(monitor, 0, out var dpi, out _) == 0 ? dpi / 96d : 1;
+            int gap = (int)(8 * scale);
+            int width = Math.Min((int)Math.Round(398 * scale), work.Right - work.Left);
+            int height = Math.Min((int)Math.Round(550 * scale), work.Bottom - work.Top - gap * 2);
+            int x = Math.Clamp((anchor.Left + anchor.Right - width) / 2, work.Left, work.Right - width);
+            int y = anchor.Top - height - gap;
+            if (y < work.Top && anchor.Bottom + height + gap <= work.Bottom) y = anchor.Bottom + gap;
+            y = Math.Clamp(y, work.Top + gap, work.Bottom - height - gap);
+            SetWindowPos(data.Window, -1, x, y, width, height, 0x10);
+        }
+        panel.Show();
+        SetForegroundWindow(data.Window);
+        panel.Activate();
+    }
+
+    public void Update(bool dim, int count, string tip)
+    {
+        int size = Math.Clamp((int)(32 * VisualTreeHelper.GetDpi(panel).DpiScaleX), 32, 96);
+        var state = (dim, Math.Min(count, 10), size);
+        if (installed && current == state && data.Tip == tip) return;
+        if (current != state)
+        {
+            var old = data.Icon;
+            data.Icon = DrawIcon(dim, count, size);
+            if (old != 0) DestroyIcon(old);
+            current = state;
+        }
+        data.Tip = tip.Length > 127 ? tip[..127] : tip;
+        if (!installed || !Shell_NotifyIconW(1, ref data)) Install();
+    }
+
+    static nint DrawIcon(bool dim, int count, int size)
+    {
+        var image = new BitmapImage(new Uri("pack://application:,,,/NarwhalMenu;component/Mark.png"));
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.PushTransform(new ScaleTransform(size / 32d, size / 32d));
+            if (dim) dc.PushOpacity(0.55);
+            dc.DrawImage(dim ? Dimmed(image) : image, new System.Windows.Rect(0, 0, 32, 32));
+            if (dim) dc.Pop();
+            if (!dim && count > 0)
+            {
+                dc.DrawEllipse(Brushes.OrangeRed, null, new Point(23, 9), 9, 9);
+                var text = new FormattedText(count > 9 ? "9+" : count.ToString(),
+                    System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                    new Typeface("Segoe UI Bold"), count > 9 ? 11 : 14, Brushes.White, 1);
+                dc.DrawText(text, new Point(23 - text.Width / 2, 9 - text.Height / 2));
+            }
+            dc.Pop();
+        }
+        var target = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
+        target.Render(visual);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(target));
+        using var buffer = new MemoryStream();
+        png.Save(buffer);
+        return CreateIconFromResourceEx(buffer.ToArray(), (int)buffer.Length, true, 0x30000, size, size, 0);
+    }
+
+    static BitmapSource Dimmed(BitmapSource source)
+    {
+        var bgra = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+        int stride = bgra.PixelWidth * 4;
+        var pixels = new byte[stride * bgra.PixelHeight];
+        bgra.CopyPixels(pixels, stride, 0);
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            var gray = (byte)((pixels[i] + 2 * pixels[i + 1] + pixels[i + 2]) / 4);
+            pixels[i] = pixels[i + 1] = pixels[i + 2] = gray;
+        }
+        return BitmapSource.Create(bgra.PixelWidth, bgra.PixelHeight, 96, 96, PixelFormats.Bgra32, null, pixels, stride);
+    }
+
+    public void Dispose()
+    {
+        retry.Stop();
+        source.RemoveHook(Hook);
+        Shell_NotifyIconW(2, ref data);
+        if (data.Icon != 0) DestroyIcon(data.Icon);
+    }
+}

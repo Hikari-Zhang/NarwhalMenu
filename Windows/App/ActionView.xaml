@@ -1,0 +1,29 @@
+<UserControl x:ClassModifier="internal" x:Class="Narwhal.ActionView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Narwhal" Foreground="{DynamicResource Ink}">
+<DockPanel Margin="18,16">
+ <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+  <Button x:Name="CancelButton" Content="取消" DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="Leave"/>
+  <TextBlock x:Name="Title" Style="{StaticResource Title}"/>
+ </DockPanel>
+ <StackPanel DockPanel.Dock="Bottom">
+  <Button x:Name="Confirm" Style="{StaticResource Primary}" Height="38" Visibility="Collapsed" Click="Proceed"/>
+  <Button x:Name="Unlock" Content="已在官网核实…" Click="Acknowledge" Visibility="Collapsed" Style="{StaticResource Link}"/>
+  <Button Content="打开官网控制台  ↗" Click="Website" Style="{StaticResource Link}" Margin="0,6,0,0"/>
+ </StackPanel>
+ <ScrollViewer VerticalScrollBarVisibility="Auto">
+  <StackPanel>
+   <Border Style="{StaticResource Card}">
+    <StackPanel>
+     <TextBlock Text="{Binding Name}" TextWrapping="Wrap" FontSize="16" FontWeight="Bold"/>
+     <TextBlock x:Name="State" Margin="0,6" Style="{StaticResource Muted}"/>
+     <TextBlock Text="{Binding Id}" FontFamily="Consolas" TextWrapping="Wrap"/>
+    </StackPanel>
+   </Border>
+   <TextBlock x:Name="Summary" LineHeight="26" TextWrapping="Wrap" Margin="5,0,5,12"/>
+   <Border Background="#19FF9500" Padding="12" CornerRadius="10" Margin="0,2,0,12">
+    <TextBlock x:Name="Warning" TextWrapping="Wrap" LineHeight="21"/>
+   </Border>
+  </StackPanel>
+ </ScrollViewer>
+</DockPanel>
+</UserControl>

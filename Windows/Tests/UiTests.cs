@@ -1,0 +1,196 @@
+using System.IO;
+using System.Net.Http;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Narwhal;
+using Xunit;
+
+public class UiTests
+{
+    [Fact]
+    public async Task OfflinePanelWalkthrough()
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                Run();
+                done.SetResult();
+            }
+            catch (Exception e) { done.SetException(e); }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        await done.Task.WaitAsync(TimeSpan.FromSeconds(25));
+    }
+
+    static void Run()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
+        app.Resources = new ResourceDictionary { Source = new Uri("/NarwhalMenu;component/Styles.xaml", UriKind.Relative) };
+        Display.Theme(app.Resources, false);
+        bool offline = false;
+        var handler = new FakeHandler(req =>
+        {
+            if (offline) throw new HttpRequestException();
+            var route = req.RequestUri!.AbsolutePath;
+            var body = route.EndsWith("/user/me") ? """{"available_balance":9.99}""" :
+                """{"page":1,"total":1,"vms":[{"id":"c130d669-83c3-498c-97bb-2fa1217b25b5","status":"running","remark":"Simulation"}]}""";
+            return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            { Content = new StringContent("{\"code\":0,\"data\":" + body + "}") };
+        });
+        var vault = new Credentials("NarwhalMenu-Test/" + Guid.NewGuid());
+        var panel = new PanelWindow(new CloudApi(handler), root, vault)
+        {
+            ShowActivated = false,
+            Topmost = false,
+            Left = -10000,
+            Top = -10000
+        };
+        void Render(string name)
+        {
+            panel.UpdateLayout();
+            panel.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            var view = panel.Root;
+            Assert.True(view.ActualWidth > 370 && view.ActualHeight > 500);
+            if (Environment.GetEnvironmentVariable("NARWHAL_SNAPSHOTS") is not { } dir) return;
+            Directory.CreateDirectory(dir);
+            var bmp = new RenderTargetBitmap((int)Math.Round(view.ActualWidth * 2), (int)Math.Round(view.ActualHeight * 2), 192, 192, PixelFormats.Pbgra32);
+            bmp.Render(view);
+            var png = new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(bmp));
+            using var file = File.Create(Path.Combine(dir, name + ".png"));
+            png.Save(file);
+        }
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        try
+        {
+            panel.Home();
+            panel.Show();
+            panel.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+            Display.Theme(app.Resources, false);
+            panel.Render();
+            Render("start");
+            Click(((ConnectView)panel.Page.Content).Try);
+            Render("home");
+            var list = Assert.IsType<Dashboard>(panel.Page.Content);
+            Assert.Equal(2, list.Rows.Items.Count);
+            Assert.Equal("1", list.Issues.Text);
+            list.Filter.SelectedIndex = 1;
+            Assert.Single(list.Rows.Items.Cast<CardModel>());
+            list.Filter.SelectedIndex = 0;
+            list.Rows.UpdateLayout();
+            var vm = panel.Data!.Instances[0];
+            var row = (ListBoxItem)list.Rows.ItemContainerGenerator.ContainerFromIndex(0);
+            static Button? FindButton(DependencyObject parent)
+            {
+                if (parent is Button b) return b;
+                for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+                    if (FindButton(VisualTreeHelper.GetChild(parent, i)) is { } child) return child;
+                return null;
+            }
+            Click(FindButton(row)!);
+            Render("detail");
+            panel.Begin(vm, Operation.Renew);
+            Render("renew");
+            var action = Assert.IsType<ActionView>(panel.Page.Content);
+            Assert.Contains("0.50", action.Summary.Text);
+            panel.Home();
+            panel.Terminal(vm);
+            var terminal = Assert.IsType<TerminalView>(panel.Page.Content);
+            Click(terminal.Connect);
+            terminal.Draft.Text = "uptime";
+            Render("terminal");
+            Click(terminal.Send);
+            Assert.Equal(Visibility.Visible, terminal.Editor.Visibility);
+            Render("confirm");
+            var frame = new DispatcherFrame();
+            var wait = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(650) };
+            wait.Tick += (_, _) => { wait.Stop(); frame.Continue = false; };
+            wait.Start();
+            Dispatcher.PushFrame(frame);
+            Assert.True(terminal.Accept.IsEnabled);
+            Click(terminal.Accept);
+            Assert.Contains("模拟发送", terminal.Output.Text);
+            Assert.Empty(terminal.Draft.Text);
+            terminal.Draft.Text = "free -m";
+            Click(terminal.Manage);
+            Render("commands");
+            panel.Hide();
+            Assert.Empty(terminal.Draft.Text);
+            Assert.Empty(terminal.Output.Text);
+            panel.Show();
+            panel.SettingsPage();
+            Render("settings");
+            panel.Shop();
+            var market = Assert.IsType<MarketView>(panel.Page.Content);
+            Assert.Equal(new[] { "全部地区", "JP · 日本", "US · 美国" }, market.Region.Items.Cast<string>());
+            market.Region.SelectedIndex = 2;
+            Assert.Equal("US · 美国", market.Region.SelectedItem);
+            Assert.Equal("US", Assert.Single(market.Rows.Items.Cast<PlanCard>()).Plan.Region);
+            Render("region");
+            market.Region.SelectedIndex = 0;
+            market.Budget.Text = "1.50";
+            market.Ram.SelectedIndex = 4;
+            Display.Theme(app.Resources, true);
+            Render("market");
+            Assert.Equal(2, market.Rows.Items.Count);
+            market.Query.Text = "东京 CN2";
+            Assert.Single(market.Rows.Items.Cast<PlanCard>());
+            panel.Home();
+            Render("dark");
+            Assert.Equal(0, handler.Count);
+            panel.Disconnect();
+            Assert.Null(panel.Data);
+            var form = Assert.IsType<ConnectView>(panel.Page.Content);
+            form.Secret.Password = "simulated-only";
+            Click(form.Submit);
+            Render("mock");
+            Assert.Equal("simulated-only", vault.Read());
+            Assert.True(panel.Live);
+            Assert.Equal(2, handler.Count);
+            Assert.Equal(9.99m, panel.Data!.Balance);
+            panel.Hide();
+            panel.Show();
+            Assert.Equal(2, handler.Count);
+            var previous = panel.Data;
+            offline = true;
+            panel.RefreshActive();
+            Assert.Same(previous, panel.Data);
+            Assert.False(panel.Healthy);
+            Assert.True(panel.Clock.Dim(Display.Now));
+            panel.SettingsPage();
+            form.Secret.Password = "wrong";
+            Click(form.Submit);
+            Assert.Equal("simulated-only", vault.Read());
+            offline = false;
+            panel.RefreshActive();
+            Assert.True(panel.Healthy);
+            panel.Disconnect();
+            Assert.Null(vault.Read());
+        }
+        finally
+        {
+            panel.Stop();
+            vault.Delete();
+            panel.Close();
+            app.Shutdown();
+        }
+    }
+}
+
+internal sealed class FakeHandler(Func<HttpRequestMessage, HttpResponseMessage> run) : HttpMessageHandler
+{
+    public int Count;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken token)
+    {
+        Count++;
+        return Task.FromResult(run(req));
+    }
+}

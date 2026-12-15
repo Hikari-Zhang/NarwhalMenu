@@ -1,0 +1,3 @@
+<Application x:Class="Narwhal.App" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" ShutdownMode="OnExplicitShutdown">
+ <Application.Resources><ResourceDictionary Source="Styles.xaml"/></Application.Resources></Application>
