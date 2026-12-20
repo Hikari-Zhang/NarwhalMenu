@@ -196,7 +196,7 @@ struct ServerCard: View {
                         Divider()
                     } else { Text("仅监控 · " + (source?.label ?? "")) }
                     if qqg, let id = vm.externalID, let url = URL(string: "https://www.qqg.net/productdetail.htm?id=" + id) {
-                        Link("打开 QQG 控制台 ↗", destination: url)
+                        Link("在 QQG 查看此实例 ↗", destination: url).foregroundStyle(ocean)
                     }
                     detail("实例 ID", vm.shortID, copy: vm.displayID)
                     if let host = vm.machineEntryHost, !host.isEmpty { detail("入口地址", host, copy: host) }

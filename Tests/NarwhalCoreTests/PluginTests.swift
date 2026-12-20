@@ -6,7 +6,12 @@ import SwiftUI
 private final class PluginVault: SecretStore {
     var key: String?
     var reads = 0
-    func read() throws -> String? { reads += 1; return key }
+    var locked = false
+    func read() throws -> String? {
+        reads += 1
+        if locked { throw Keychain.Issue.unavailable }
+        return key
+    }
     func write(_ key: String) throws { self.key = key }
     func delete() throws { key = nil }
 }
@@ -193,6 +198,127 @@ private struct OfflineProvider: ProviderPlugin {
         XCTAssertNil(model.console)
         model.begin(.restart, id: vm.id)
         XCTAssertNil(model.operation)
+        model.panelClosed()
+    }
+
+    func testGroupsArePerAccountAndPreserveRefreshAndFilters() async throws {
+        let defaults = isolatedDefaults()
+        let provider = try OfflineProvider()
+        let model = Monitor(vault: PluginVault(), additional: [provider], defaults: defaults)
+        var vaults: [UUID: PluginVault] = [:]
+        model.accounts.makeStore = { entry in
+            if let vault = vaults[entry.id] { return vault }
+            let vault = PluginVault()
+            vaults[entry.id] = vault
+            return vault
+        }
+        for alias in ["工作", "个人"] {
+            model.accounts.add(provider: provider.manifest.id, alias: alias, secret: "fake-" + alias)
+            for _ in 0..<200 where model.accounts.testing { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        let first = try XCTUnwrap(model.connections.first)
+        let second = try XCTUnwrap(model.connections.last)
+        XCTAssertNotEqual(first.id, second.id)
+        model.panelOpened()
+        let scheduled = first.work
+        model.toggleGroup(first.id)
+        XCTAssertTrue(model.options.isCollapsed(first.id))
+        XCTAssertFalse(model.options.isCollapsed(second.id))
+        XCTAssertFalse(model.options.isCollapsed(nil))
+        XCTAssertEqual(first.work, scheduled)
+        XCTAssertEqual(model.aggregateRunning, 4)
+        model.filter = .issues
+        XCTAssertEqual(model.filteredRows(first.snapshot?.instances ?? [], secondary: true).count, 1)
+        model.toggleGroup(nil)
+        model.panelClosed()
+        let restored = Monitor(vault: PluginVault(), additional: [provider], defaults: defaults)
+        XCTAssertTrue(restored.options.isCollapsed(nil))
+        XCTAssertTrue(restored.options.isCollapsed(first.id))
+        XCTAssertFalse(restored.options.isCollapsed(second.id))
+        restored.toggleGroup(first.id)
+        XCTAssertFalse(restored.options.isCollapsed(first.id))
+        XCTAssertTrue(restored.options.isCollapsed(nil))
+        XCTAssertEqual(restored.connections.count, 2)
+    }
+
+    func testReadAccountReusesKeyUntilPausedOrDisabled() async throws {
+        let provider = try OfflineProvider()
+        let defaults = isolatedDefaults()
+        let vault = PluginVault()
+        func makeModel() -> Monitor {
+            let model = Monitor(vault: PluginVault(), additional: [provider], defaults: defaults)
+            model.accounts.makeStore = { _ in vault }
+            return model
+        }
+        let initial = makeModel()
+        initial.accounts.add(provider: provider.manifest.id, alias: "测试", secret: "test-secret")
+        for _ in 0..<200 where initial.accounts.testing { try await Task.sleep(for: .milliseconds(5)) }
+        initial.panelOpened()
+        initial.accounts.refresh()
+        try await Task.sleep(for: .milliseconds(20))
+        initial.panelClosed()
+        XCTAssertEqual(vault.reads, 0)
+
+        let model = makeModel()
+        let account = try XCTUnwrap(model.accounts.items.first)
+        model.panelOpened()
+        for _ in 0..<200 where account.snapshot == nil { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(vault.reads, 1)
+        let first = try XCTUnwrap(account.snapshot?.fetched)
+        model.panelClosed()
+        model.panelOpened()
+        model.accounts.refresh()
+        for _ in 0..<200 where account.snapshot?.fetched == first { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertNotEqual(first, account.snapshot?.fetched)
+        XCTAssertTrue(model.accounts.containsKey("test-secret", provider: provider.manifest.id))
+        model.accounts.edit(account) { $0.metrics = false }
+        for _ in 0..<200 where account.snapshot == nil { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(vault.reads, 1)
+        model.accounts.edit(account) { $0.paused = true }
+        model.accounts.edit(account) { $0.paused = false }
+        for _ in 0..<200 where account.snapshot == nil { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(vault.reads, 2)
+        model.configure { $0.disabledProviders = [provider.manifest.id] }
+        model.configure { $0.disabledProviders = [] }
+        for _ in 0..<200 where account.snapshot == nil { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(vault.reads, 3)
+        model.panelClosed()
+    }
+
+    func testKeychainDenialWaitsForManualRetry() async throws {
+        let provider = try OfflineProvider()
+        let primary = PluginVault(), other = PluginVault(), defaults = isolatedDefaults()
+        primary.key = "primary"
+        other.key = "secondary"
+        primary.locked = true
+        other.locked = true
+        let account = ReadAccount(id: UUID(), provider: provider.manifest.id, alias: "测试")
+        defaults.set(try JSONEncoder().encode([account]), forKey: "plugins.readAccounts.v1")
+        let model = Monitor(vault: primary, api: NarwhalPlugin { sample($0) }, additional: [provider], defaults: defaults)
+        model.accounts.makeStore = { _ in other }
+        model.restore()
+        XCTAssertTrue(model.needsKeychainRetry)
+        let row = try XCTUnwrap(model.accounts.items.first)
+        model.panelOpened()
+        for _ in 0..<200 where !row.blocked { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(row.blocked)
+        XCTAssertTrue(row.error?.contains("钥匙串") == true)
+        model.panelClosed()
+        model.panelOpened()
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertEqual(other.reads, 1)
+        XCTAssertEqual(primary.reads, 1)
+        primary.locked = false
+        other.locked = false
+        model.restore()
+        model.accounts.refresh()
+        for _ in 0..<200 where row.snapshot == nil || model.snapshot == nil { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertFalse(model.needsKeychainRetry)
+        XCTAssertFalse(row.blocked)
+        XCTAssertEqual(other.reads, 2)
+        XCTAssertEqual(primary.reads, 2)
+        XCTAssertNotNil(model.snapshot)
+        XCTAssertNotNil(row.snapshot)
         model.panelClosed()
     }
 

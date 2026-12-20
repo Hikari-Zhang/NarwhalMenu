@@ -102,7 +102,7 @@ struct CommandPage: View {
                 HStack {
                     Text("离开会断开连接并清空草稿和输出。").foregroundStyle(.secondary)
                     Spacer()
-                    if let site = model.website { Link("官网控制台 ↗", destination: site) }
+                    if let site = model.primaryWebsite { Link("官网控制台 ↗", destination: site) }
                 }.font(.caption)
             }
         }.padding(17)

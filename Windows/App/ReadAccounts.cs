@@ -13,7 +13,8 @@ internal sealed record ReadAccount(Guid Id, string Provider, string Alias, bool 
 internal sealed class ReadConnection(ReadAccount account, IProviderPlugin plugin)
 {
     public ReadAccount Account { get; private set; } = account;
-    public string Label => plugin.Manifest.DisplayName + " · " + Account.Alias;
+    public PluginManifest Manifest => plugin.Manifest;
+    public string Label => Manifest.DisplayName + " · " + Account.Alias;
     public Snapshot? Data { get; private set; }
     public RefreshClock Clock { get; private set; } = new();
     public bool Current => Data != null && !Clock.Dim(Now);

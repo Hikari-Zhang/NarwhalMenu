@@ -29,8 +29,6 @@
   <Border x:Name="Footer" BorderBrush="{DynamicResource Rule}" BorderThickness="0,1,0,0" DockPanel.Dock="Bottom" Padding="17,5,10,5">
    <DockPanel>
     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-     <Button x:Name="Site" Content="控制台 ↗" Style="{StaticResource Flat}" FontSize="12" Click="BrowseClick"/>
-     <Border Background="{DynamicResource Rule}" Width="1" Height="13" Margin="4,0"/>
      <Button Content="&#xe7e8;" Style="{StaticResource Icon}" ToolTip="退出 WhaleDock" Click="QuitClick"/>
     </StackPanel>
     <Button x:Name="LeaveDemo" Style="{StaticResource Link}" HorizontalAlignment="Left" Content="退出演示" Click="DisconnectClick"/>

@@ -107,15 +107,6 @@ struct Panel: View {
                     Text(model.connectionStatus)
                 }
                 Spacer()
-                if let site = model.website {
-                    Link(destination: site) {
-                        HStack(spacing: 3) {
-                            Text("控制台")
-                            Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .medium))
-                        }
-                    }
-                    Divider().frame(height: 12).padding(.leading, 4)
-                }
                 IconButton(symbol: "power", title: "退出 WhaleDock") { NSApp.terminate(nil) }.keyboardShortcut("q")
             }.font(.system(size: 11.5)).foregroundStyle(.secondary).padding(.leading, 18).padding(.trailing, 12).padding(.vertical, 6)
         }
@@ -151,6 +142,10 @@ struct Panel: View {
             }.font(.caption).padding(8).background(ocean.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
                 .padding(.horizontal, 15).padding(.top, 6)
         }
+        if model.needsKeychainRetry && model.options.enabled && model.mode == .disconnected {
+            Button("重试读取独角鲸云主账号的钥匙串凭据") { model.restore() }
+                .buttonStyle(.link).font(.caption).disabled(model.busy)
+        }
         if let failure = model.failure {
             HStack {
                 Image(systemName: "exclamationmark.triangle")
@@ -183,12 +178,20 @@ struct Panel: View {
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("筛选实例")
             }.foregroundStyle(.secondary).padding(.horizontal, 19).frame(height: 38)
         }
-        if model.snapshot == nil && !model.hasOthers {
+        let primaryRows = model.filtered
+        let collapsed = model.mode == .live && model.options.isCollapsed(nil)
+        if model.mode == .live && !model.hasOthers {
+            AccountHeading(model: model, matches: primaryRows.count)
+                .padding(.horizontal, 14).padding(.bottom, 6)
+        }
+        if collapsed && !model.hasOthers && model.snapshot != nil {
+            Spacer()
+        } else if model.snapshot == nil && !model.hasOthers {
             Spacer()
             if model.busy { ProgressView("正在同步实例…").controlSize(.small) }
             else { Button("重新加载") { model.refresh() }.disabled(!model.canRefresh) }
             Spacer()
-        } else if model.filtered.isEmpty && !model.hasOthers {
+        } else if primaryRows.isEmpty && !model.hasOthers {
             Spacer()
             Image(systemName: "server.rack").font(.system(size: 30)).foregroundStyle(.tertiary)
             Text(model.all.isEmpty ? "暂无 VPS" : "没有符合条件的实例").foregroundStyle(.secondary).padding(.vertical, 10)
@@ -198,11 +201,16 @@ struct Panel: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 10) {
-                        if model.showsPrimary && model.hasOthers && model.mode == .live {
-                            Text(model.manifest.displayName + " · 主账号").font(.caption).foregroundStyle(.secondary)
+                        if model.showsPrimary && model.mode == .live && model.hasOthers {
+                            AccountHeading(model: model, matches: primaryRows.count)
+                            if !collapsed && primaryRows.isEmpty && model.primaryFresh {
+                                Text("没有符合条件的实例").font(.caption).foregroundStyle(.secondary)
+                            }
                         }
-                        ForEach(model.filtered) { vm in
-                            ServerCard(model: model, vm: vm).id(vm.id)
+                        if !collapsed {
+                            ForEach(primaryRows) { vm in
+                                ServerCard(model: model, vm: vm).id(vm.id)
+                            }
                         }
                         ForEach(model.shownConnections) { account in
                             AccountRows(model: model, account: account)
@@ -281,6 +289,10 @@ struct ConnectionView: View {
                     VStack(alignment: .leading, spacing: 9) {
                         SecureField(model.mode == .live && !model.needsKey ? "输入新 API Key 以更换账号" : "粘贴完整 API Key", text: $draft)
                             .textFieldStyle(.roundedBorder).controlSize(.large).disabled(model.busy).onSubmit { submit() }
+                        if first && model.needsKeychainRetry {
+                            Button("重试读取已保存的钥匙串凭据") { model.restore() }
+                                .buttonStyle(.link).disabled(model.busy)
+                        }
                         if let error = model.connectionError {
                             Text(error).foregroundStyle(.red).font(.caption).fixedSize(horizontal: false, vertical: true)
                         }

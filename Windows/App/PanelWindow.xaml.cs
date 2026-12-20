@@ -267,7 +267,6 @@ internal partial class PanelWindow : Window
         ExtraTab.Content = new TextBlock { Text = extra?.Title, MaxWidth = 72, TextTrimming = TextTrimming.CharacterEllipsis };
         ExtraTab.Visibility = ShowIf(extra != null);
         MoreTabs.Visibility = ShowIf(!settings);
-        Site.Visibility = ShowIf(SiteAddress != null);
         Mine.SetResourceReference(BackgroundProperty, Selected == PanelTab.Home ? "CardFill" : "Clear");
         ExtraTab.SetResourceReference(BackgroundProperty, Selected == PanelTab.Home ? "Clear" : "CardFill");
         DemoBadge.Visibility = LeaveDemo.Visibility = ShowIf(IsDemo);
@@ -355,7 +354,6 @@ internal partial class PanelWindow : Window
     void SearchClick(object s, RoutedEventArgs e) => dashboard.ToggleSearch();
     void RefreshClick(object s, RoutedEventArgs e) => RefreshActive();
     void HomeClick(object s, RoutedEventArgs e) => Home();
-    void BrowseClick(object s, RoutedEventArgs e) => OpenSite();
     void DisconnectClick(object s, RoutedEventArgs e) => Disconnect();
     void QuitClick(object s, RoutedEventArgs e) => Application.Current.Shutdown();
 }

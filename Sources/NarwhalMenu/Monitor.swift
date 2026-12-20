@@ -9,6 +9,7 @@ import NarwhalCore
     @Published private(set) var busy = false
     @Published private(set) var failure: CloudFailure?
     @Published private(set) var connectionError: String?
+    @Published private(set) var needsKeychainRetry = false
     @Published private(set) var now = Date()
     let market: Market
     let accounts: ReadAccounts
@@ -33,13 +34,7 @@ import NarwhalCore
     var shownConnections: [ReadConnection] {
         connections.filter { selectedTab.owner == nil || selectedTab.owner == $0.account.provider }
     }
-    var website: URL? {
-        if !shopping && (selectedTab.owner == QQGPlugin.pluginID ||
-                         (mode == .disconnected && !connections.isEmpty && connections.allSatisfy { $0.account.provider == QQGPlugin.pluginID })) {
-            return QQGPlugin.builtIn.origins["website"].flatMap(URL.init(string:))
-        }
-        return options.enabled ? manifest.origins["website"].flatMap(URL.init(string:)) : nil
-    }
+    var primaryWebsite: URL? { options.enabled ? manifest.website : nil }
     var shopping: Bool {
         get { selectedTab.catalog }
         set { select(newValue ? tabs.first(where: { $0.catalog }) ?? .home : .home) }
@@ -52,6 +47,16 @@ import NarwhalCore
     }
 
     private var preferenceKey: String { "plugins.v1." + manifest.id }
+    // Disclosure is a layout change. Leave the refresh tasks and active sessions alone.
+    func toggleGroup(_ id: UUID?) {
+        var next = options
+        next.toggleGroup(id)
+        guard let bytes = try? JSONEncoder().encode(next) else { return }
+        defaults.set(bytes, forKey: preferenceKey)
+        if id == nil && next.isCollapsed(nil) { expanded = nil }
+        options = next
+    }
+
     func configure(_ change: (inout PluginOptions) -> Void) {
         guard operation?.phase != .sending else { return }
         var next = options
@@ -225,14 +230,20 @@ import NarwhalCore
     }
 
     func restore() {
-        guard options.enabled, mode == .disconnected else { return }
+        guard options.enabled, mode == .disconnected, !busy else { return }
         do {
-            if let saved = try vault.read() {
+            let saved = try vault.read()
+            needsKeychainRetry = false
+            connectionError = nil
+            if let saved {
                 key = saved
                 mode = .live
-                connectionError = nil
+                if isVisible { tick() }
             }
-        } catch { connectionError = "无法读取钥匙串，请解锁后重试。" }
+        } catch {
+            needsKeychainRetry = true
+            connectionError = "无法读取钥匙串，请解锁后重试。"
+        }
         onChange?()
     }
 
@@ -359,6 +370,7 @@ import NarwhalCore
                     if let data = try? JSONEncoder().encode(updated) { self.defaults.set(data, forKey: self.preferenceKey) }
                     self.actionNotice = nil
                     self.key = key
+                    self.needsKeychainRetry = false
                     self.shopping = false
                     self.mode = .live
                     self.updateAccounts()

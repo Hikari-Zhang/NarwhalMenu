@@ -23,6 +23,11 @@ public record PluginUI(TabSpec[] Tabs, string[] Actions);
 public record PluginManifest(string Id, string DisplayName, string Version, string Runtime, string Kind, int HostApi,
     int SchemaVersion, string[] Platforms, Capability[] Capabilities, PluginUI Ui, Dictionary<string,string> Origins)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? Website => Origins.TryGetValue("website", out var value) &&
+        Uri.TryCreate(value, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps &&
+        url.Host.Length > 0 && url.UserInfo.Length == 0 ? url.AbsoluteUri : null;
+
     public static PluginManifest Read(string resource)
     {
         using var stream = typeof(PluginManifest).Assembly.GetManifestResourceStream("Plugins." + resource)
@@ -103,12 +108,21 @@ public sealed class PluginOptions
     public static readonly string[] Filters = ["due", "running", "stopped"];
     public bool Enabled { get; set; } = true;
     public HashSet<string> DisabledProviders { get; set; } = [];
+    public HashSet<Guid> CollapsedAccounts { get; set; } = [];
+    // Guid.Empty is reserved for the primary connection. Saved accounts have non-empty IDs.
+    public bool IsCollapsed(Guid? id) => CollapsedAccounts.Contains(id ?? Guid.Empty);
+    public void ToggleGroup(Guid? id)
+    {
+        var key = id ?? Guid.Empty;
+        if (!CollapsedAccounts.Add(key)) CollapsedAccounts.Remove(key);
+    }
     public HashSet<string> Grants { get; set; } = [];
     public List<PanelTab> Tabs { get; set; } = [];
     public HashSet<string> HiddenFields { get; set; } = [];
     public PluginOptions Copy() => new()
     {
-        Enabled = Enabled, DisabledProviders = [.. DisabledProviders], Grants = [.. Grants], Tabs = [.. Tabs], HiddenFields = [.. HiddenFields]
+        Enabled = Enabled, DisabledProviders = [.. DisabledProviders], CollapsedAccounts = [.. CollapsedAccounts],
+        Grants = [.. Grants], Tabs = [.. Tabs], HiddenFields = [.. HiddenFields]
     };
     public static PluginOptions Initial(PluginManifest spec, bool legacy)
     {
@@ -147,6 +161,7 @@ public sealed class PluginOptions
     public void Normalize(PluginManifest spec, IEnumerable<PluginManifest>? providers = null)
     {
         DisabledProviders ??= [];
+        CollapsedAccounts ??= [];
         Grants.Add("instances.read");
         Grants = spec.Resolve(Grants);
         var saved = Tabs;

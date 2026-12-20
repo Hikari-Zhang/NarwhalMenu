@@ -98,5 +98,5 @@ internal partial class ActionView : UserControl
         Warning.Text = "请确认已在官网核实结果。此操作只清除本机记录，解除后可再次提交。";
     }
     void Leave(object s, RoutedEventArgs e) => app.Home();
-    void Website(object s, RoutedEventArgs e) => app.OpenSite();
+    void Website(object s, RoutedEventArgs e) => app.OpenPrimarySite();
 }

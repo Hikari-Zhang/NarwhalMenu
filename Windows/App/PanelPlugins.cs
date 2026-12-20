@@ -17,6 +17,14 @@ internal partial class PanelWindow
         };
     }
 
+    internal void ToggleGroup(Guid? id)
+    {
+        var next = Options.Copy();
+        next.ToggleGroup(id);
+        LocalFiles.Save(PluginFile, next);
+        Options = next;
+    }
+
     internal void Configure(Action<PluginOptions> change)
     {
         if (Actions.Sending || validating) return;
@@ -66,13 +74,9 @@ internal partial class PanelWindow
             !Live && !IsDemo || Data == null && Clock.Blocked ? connect : dashboard);
     }
 
-    internal string? SiteAddress => Selected.View != "catalog" && (Selected.Provider == QQGPlugin.PluginId ||
-        (!Live && Multiple && ActiveAccounts.All(a => a.Account.Provider == QQGPlugin.PluginId)))
-        ? Registry[QQGPlugin.PluginId].Manifest.Origins["website"] : Options.Enabled ? Manifest.Origins["website"] + "/" : null;
-
-    internal void OpenSite()
+    internal void OpenPrimarySite()
     {
-        if (SiteAddress is { } site) Browse(site);
+        if (Options.Enabled && Manifest.Website is { } site) Browse(site);
     }
 
     internal void ShowPlugins()

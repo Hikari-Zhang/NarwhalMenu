@@ -92,7 +92,11 @@ internal sealed class Tray : IDisposable
         menu.Items.Add(new Separator());
         Item("插件与页签管理…", panel.ShowPlugins);
         if (panel.Options.Enabled || panel.Multiple) Item("账号与刷新", panel.OpenConnection);
-        if (panel.SiteAddress != null) Item("打开官网控制台", panel.OpenSite);
+        foreach (var provider in panel.Registry.Manifests)
+        {
+            if (panel.Available(provider.Id) && provider.Website is { } site)
+                Item(provider.DisplayName + " 控制台 ↗", () => Browse(site));
+        }
         menu.Items.Add(new Separator());
         Item("退出", () => Application.Current.Shutdown());
     }

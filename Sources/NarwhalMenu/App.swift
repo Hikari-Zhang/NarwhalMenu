@@ -113,7 +113,7 @@ final class NarwhalApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         guide = panel
         panel.orderFrontRegardless()
-        guard model.options.enabled, let url = model.manifest.origins["website"].flatMap(URL.init(string:)) else { return }
+        guard let url = model.primaryWebsite else { return }
         NSWorkspace.shared.open(url, configuration: .init()) { [weak panel] _, error in
             if error != nil {
                 DispatchQueue.main.async { panel?.title = "请手动打开官网" }

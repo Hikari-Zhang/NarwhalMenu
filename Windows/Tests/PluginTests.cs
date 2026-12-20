@@ -15,6 +15,12 @@ public sealed class PluginTests
         registry.Register(api);
         var spec = registry[CloudApi.PluginId].Manifest;
         Assert.Equal("独角鲸云", spec.DisplayName);
+        Assert.Equal("https://dash.fuckip.me/", spec.Website);
+        using var qqg = new QQGPlugin();
+        registry.Register(qqg);
+        Assert.Equal("https://www.qqg.net/productList.htm", registry[QQGPlugin.PluginId].Manifest.Website);
+        Assert.Null((spec with { Origins = [] }).Website);
+        Assert.Null((spec with { Origins = new() { ["website"] = "file:///tmp/example" } }).Website);
         Assert.Equal(9, spec.Capabilities.Length);
         Assert.Equal("选购 VPS", Assert.Single(spec.Ui.Tabs).Title);
         Assert.Throws<InvalidDataException>(() => registry.Register(api));
@@ -85,6 +91,33 @@ public sealed class PluginTests
         Assert.False(options.Allows("balance.read"));
         Assert.True(options.Allows("traffic.read"));
         Assert.Empty(options.Grants.Intersect(PluginOptions.Writes));
+    }
+
+    [Fact]
+    public void AccountGroupsAreIndependentAndSurviveReload()
+    {
+        using var plugin = new NarwhalPlugin();
+        var options = PluginOptions.Initial(plugin.Manifest, false);
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        options.ToggleGroup(first);
+        Assert.True(options.IsCollapsed(first));
+        Assert.False(options.IsCollapsed(second));
+        Assert.False(options.IsCollapsed(null));
+        var copy = options.Copy();
+        copy.ToggleGroup(null);
+        copy.ToggleGroup(second);
+        copy.ToggleGroup(first);
+        Assert.True(options.IsCollapsed(first));
+        var restored = JsonSerializer.Deserialize<PluginOptions>(JsonSerializer.Serialize(copy))!;
+        restored.Normalize(plugin.Manifest);
+        Assert.True(restored.IsCollapsed(null));
+        Assert.True(restored.IsCollapsed(second));
+        Assert.False(restored.IsCollapsed(first));
+        Assert.Equal(options.Enabled, restored.Enabled);
+        Assert.True(restored.Grants.SetEquals(options.Grants));
+        var legacy = JsonSerializer.Deserialize<PluginOptions>("{}")!;
+        Assert.False(legacy.IsCollapsed(null));
     }
 
     [Fact]

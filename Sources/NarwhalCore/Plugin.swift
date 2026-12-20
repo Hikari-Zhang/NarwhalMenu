@@ -48,6 +48,11 @@ public struct PluginManifest: Decodable, Sendable {
     public let capabilities: [Capability]
     public let ui: UI
     public let origins: [String: String]
+    public var website: URL? {
+        guard let value = origins["website"], let url = URL(string: value),
+              url.scheme == "https", url.host != nil, url.user == nil, url.password == nil else { return nil }
+        return url
+    }
     public enum Issue: Error { case invalidManifest, duplicatePlugin }
 
     public func resolved(_ allowed: Set<String>) -> Set<String> {
@@ -125,6 +130,17 @@ public struct PluginOptions: Codable, Equatable, Sendable {
     public static let filters = ["due", "running", "stopped"]
     public var enabled = true
     public var disabledProviders: Set<String>?
+    private var collapsedAccounts: Set<String>?
+
+    public func isCollapsed(_ id: UUID?) -> Bool {
+        collapsedAccounts?.contains(id?.uuidString ?? "primary") == true
+    }
+    public mutating func toggleGroup(_ id: UUID?) {
+        var groups = collapsedAccounts ?? []
+        let key = id?.uuidString ?? "primary"
+        if !groups.insert(key).inserted { groups.remove(key) }
+        collapsedAccounts = groups.isEmpty ? nil : groups
+    }
     public private(set) var grants: Set<String>
     public var tabs: [PanelTab] = []
     public var hiddenFields = Set<String>()

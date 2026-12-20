@@ -1,12 +1,21 @@
 namespace Narwhal;
 
 internal record Detail(string Key, string Value, Visibility Copy = Visibility.Collapsed);
+internal sealed record AccountHeader(Guid? AccountId, PluginManifest Provider, string Label, bool Collapsed,
+    int Matches, int? Total, string Stamp)
+{
+    public string Count => Total == null ? "—" : Total == Matches ? $"{Total}" : $"{Matches}/{Total}";
+    public string Arrow => Collapsed ? "\uE76C" : "\uE70D";
+    public string Hint => (Collapsed ? "展开 " : "折叠 ") + Label;
+    public string? Website => Provider.Website;
+    public Visibility WebsiteVisible => ShowIf(Website != null);
+    public string WebsiteHint => "打开" + Provider.DisplayName + "控制台";
+}
+
 internal sealed class CardModel(Instance vm, PanelWindow app, DateTimeOffset now, Guid? expanded, ReadConnection? source = null)
 {
     public Instance Vm => vm;
     public Guid? AccountId => source?.Account.Id;
-    public string SourceName => source?.Label ?? app.Manifest.DisplayName + " · 主账号";
-    public Visibility SourceVisible => ShowIf(app.Multiple);
     bool Has(string capability) => source == null ? app.Options.Allows(capability) :
         capability == "metrics.read" ? source.Account.Metrics : capability == "traffic.read" && source.Account.Traffic;
     public Pending? Pending => source != null || app.IsDemo ? null : app.Actions.Find(vm);
@@ -151,26 +160,62 @@ internal partial class Dashboard : UserControl
     {
         if (Rows == null) return;
         var now = Now;
-        var all = app.Data?.Instances ?? [];
-        IEnumerable<CardModel> RowsFor(IReadOnlyList<Instance> items, ReadConnection? source) =>
-            items.Where(v => (app.Selected.Provider == null || app.Selected.Provider == (source?.Account.Provider ?? app.Manifest.Id))
-                && app.Selected.Matches(v, now) && v.Matches(Search.Text))
-                .Select(v => new CardModel(v, app, now, expandedSource == source?.Account.Id ? expanded : null, source));
-        var cards = RowsFor(all, null).Concat(app.ActiveAccounts.SelectMany(x => RowsFor(x.Data?.Instances ?? [], x)))
-            .Where(c => Filter.SelectedIndex switch
+        var rows = new List<object>();
+        void AddGroup(ReadConnection? source)
+        {
+            var provider = source?.Manifest ?? app.Manifest;
+            if (app.Selected.Provider is { } selected && selected != provider.Id) return;
+            var id = source?.Account.Id;
+            var data = source == null ? app.Data : source.Data;
+            var cards = (data?.Instances ?? [])
+                .Where(v => app.Selected.Matches(v, now) && v.Matches(Search.Text))
+                .Select(v => new CardModel(v, app, now, expandedSource == id ? expanded : null, source))
+                .Where(c => Filter.SelectedIndex switch
+                {
+                    1 => c.Issue,
+                    2 => c.Vm.Running,
+                    3 => c.Vm.Power == "已停止",
+                    4 => c.Vm.Power == "未知",
+                    _ => true
+                })
+                .OrderBy(c => c.Priority).ThenBy(c => c.Priority < 3 ? c.Vm.Expiry ?? DateTimeOffset.MaxValue : now)
+                .ThenBy(c => c.Vm.Name).ThenBy(c => c.Vm.Id).ToList();
+            if (!app.IsDemo)
             {
-                1 => c.Issue,
-                2 => c.Vm.Running,
-                3 => c.Vm.Power == "已停止",
-                4 => c.Vm.Power == "未知",
-                _ => true
-            })
-            .OrderBy(c => c.Priority).ThenBy(c => c.Priority < 3 ? c.Vm.Expiry ?? DateTimeOffset.MaxValue : now)
-            .ThenBy(c => c.Vm.Name).ThenBy(c => c.Vm.Id).ToList();
-        Rows.ItemsSource = cards;
-        Empty.Text = cards.Count != 0 ? "" : !app.Multiple && app.Data == null ? app.Busy ? "正在同步实例…" : "点击右上角刷新重试" :
-            all.Count == 0 && !app.Multiple ? "暂无 VPS" : "没有符合条件的实例";
-        if (cards.FirstOrDefault(c => c.Vm.Id == expanded && c.AccountId == expandedSource) is { } active) Rows.ScrollIntoView(active);
+                var clock = source?.Clock ?? app.Clock;
+                var stamp = (source?.Busy ?? app.Busy) ? "同步中…" : clock.Error != null ? "同步失败" :
+                    clock.Stale(now) ? "已过期" : data == null ? "待同步" : $"{data.Fetched.LocalDateTime:T}";
+                var collapsed = app.Options.IsCollapsed(id);
+                rows.Add(new AccountHeader(id, provider, source?.Label ?? provider.DisplayName + " · 主账号",
+                    collapsed, cards.Count, data?.Instances.Count, stamp));
+                if (collapsed) return;
+            }
+            rows.AddRange(cards);
+        }
+
+        if (app.Live || app.IsDemo) AddGroup(null);
+        foreach (var source in app.ActiveAccounts) AddGroup(source);
+        Rows.ItemsSource = rows;
+        Empty.Text = rows.OfType<CardModel>().Any() || rows.OfType<AccountHeader>().Any(h => h.Collapsed) ? "" :
+            !app.Multiple && app.Data == null ? app.Busy ? "正在同步实例…" : "点击右上角刷新重试" :
+            app.Data?.Instances.Count == 0 && !app.Multiple ? "暂无 VPS" : "没有符合条件的实例";
+        if (rows.OfType<CardModel>().FirstOrDefault(c => c.Vm.Id == expanded && c.AccountId == expandedSource) is { } active)
+            Rows.ScrollIntoView(active);
+    }
+    void GroupClick(object sender, RoutedEventArgs e)
+    {
+        var header = (AccountHeader)((Button)sender).DataContext;
+        try { app.ToggleGroup(header.AccountId); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            app.Notice = "无法保存账号分组状态，请检查本机存储。";
+            app.Render();
+            return;
+        }
+        if (expandedSource == header.AccountId) expanded = expandedSource = null;
+        RefreshList();
+        if (Rows.Items.OfType<AccountHeader>().FirstOrDefault(h => h.AccountId == header.AccountId) is { } current)
+            Rows.ScrollIntoView(current);
     }
     void StatClick(object s, RoutedEventArgs e)
     {
@@ -186,6 +231,10 @@ internal partial class Dashboard : UserControl
         expanded = expanded == vm.Id && expandedSource == Card(s).AccountId ? null : vm.Id;
         expandedSource = Card(s).AccountId;
         RefreshList();
+    }
+    void ProviderClick(object s, RoutedEventArgs e)
+    {
+        if (((Button)s).DataContext is AccountHeader { Website: { } site }) Browse(site);
     }
     void QQGClick(object s, RoutedEventArgs e)
     {

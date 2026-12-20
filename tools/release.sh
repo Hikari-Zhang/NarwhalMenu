@@ -46,7 +46,7 @@ grep -E 'Executed [0-9]+ tests?' "$work/tests.log" | tail -1 || true
 
 echo "2/4  构建 macOS 应用"
 image="$work/image"
-./tools/build.sh "$image"
+WHALEDOCK_RELEASE_BUILD=1 ./tools/build.sh "$image"
 app="$image/WhaleDock.app"
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
 [[ "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || fail "版本号无效。"

@@ -101,7 +101,7 @@ public class UiTests
             var row = (ListBoxItem)list.Rows.ItemContainerGenerator.ContainerFromIndex(0);
             static Button? FindButton(DependencyObject parent)
             {
-                if (parent is Button b) return b;
+                if (parent is Button { IsVisible: true } b) return b;
                 for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
                     if (FindButton(VisualTreeHelper.GetChild(parent, i)) is { } child) return child;
                 return null;
@@ -165,6 +165,16 @@ public class UiTests
             Render("mock");
             Assert.Equal("simulated-only", vault.Read());
             Assert.True(panel.Live);
+            var header = Assert.Single(list.Rows.Items.OfType<AccountHeader>());
+            Assert.Equal("https://dash.fuckip.me/", header.Website);
+            Assert.Equal("1", header.Count);
+            panel.ToggleGroup(null);
+            panel.Render();
+            Assert.True(Assert.Single(list.Rows.Items.OfType<AccountHeader>()).Collapsed);
+            Assert.Empty(list.Rows.Items.OfType<CardModel>());
+            panel.ToggleGroup(null);
+            panel.Render();
+            Assert.Single(list.Rows.Items.OfType<CardModel>());
             Assert.Equal(1, handler.Count);
             Assert.Null(panel.Data!.Balance);
             Assert.False(panel.Options.Allows(Operation.Renew));

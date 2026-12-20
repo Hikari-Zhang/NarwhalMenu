@@ -50,7 +50,7 @@ internal partial class ConnectView : UserControl
         try { app.Save(new Settings(interval, Scale.SelectedIndex)); Error("设置已保存。"); }
         catch { Error("设置保存失败，请检查本机存储。"); }
     }
-    void Login(object s, RoutedEventArgs e) { app.Hide(); Browse(app.Manifest.Origins["website"] + "/"); }
+    void Login(object s, RoutedEventArgs e) { app.Hide(); app.OpenPrimarySite(); }
     void InputChanged(object s, RoutedEventArgs e) { if (Submit != null) Submit.IsEnabled = Secret.SecurePassword.Length > 0 && Now >= app.Clock.RetryAt; }
     void Enter(object s, KeyEventArgs e) { if (e.Key == Key.Enter && Submit.IsEnabled) Connect(s, e); }
     void Connect(object s, RoutedEventArgs e) { var key = Secret.Password; Secret.Clear(); app.Fetch(key); }
