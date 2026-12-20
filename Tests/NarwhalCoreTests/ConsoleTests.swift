@@ -1,6 +1,6 @@
 import XCTest
 @testable import NarwhalCore
-@testable import NarwhalMenu
+@testable import WhaleDock
 
 @MainActor private final class LocalChannel: ConsoleChannel {
     let stream = AsyncStream<Data>.makeStream()
@@ -144,7 +144,7 @@ import XCTest
 
     func testDemoAndSwitchInstance() async throws {
         let model = Monitor(api: CloudAPI { _ in XCTFail("offline"); throw CloudFailure.network },
-                            makeChannel: { _,_ in XCTFail("offline"); throw CloudFailure.network })
+                            defaults: isolatedDefaults(), makeChannel: { _,_ in XCTFail("offline"); throw CloudFailure.network })
         model.demo()
         model.panelOpened()
         let first = model.all[0]

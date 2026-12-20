@@ -91,6 +91,7 @@ internal partial class MarketView : UserControl
     }
     public void Open()
     {
+        if (!app.Options.Allows("catalog.read")) return;
         active = true;
         if (demo != app.IsDemo)
         {
@@ -112,7 +113,7 @@ internal partial class MarketView : UserControl
     }
     public async void Refresh()
     {
-        if (!active || !CanRefresh) return;
+        if (!active || !app.Options.Allows("catalog.read") || !CanRefresh) return;
         using var task = new CancellationTokenSource();
         request = task;
         retry = Now.AddSeconds(7);
@@ -141,6 +142,13 @@ internal partial class MarketView : UserControl
                 app.Render();
             }
         }
+    }
+    public void Clear()
+    {
+        Close();
+        Install([]);
+        fetched = null;
+        Reset();
     }
     public void Close()
     {

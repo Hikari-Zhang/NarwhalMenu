@@ -71,7 +71,7 @@ internal partial class TerminalView : UserControl
             var latest = await app.Api.Detail(Vm.Id, app.Key!, ct);
             if (connection != session) return;
             if (!app.CanConnect(Vm) || !Vm.SameTarget(latest)) { Stop("实例状态变化，请刷新后重试。"); return; }
-            var socket = channel = new ConsoleChannel();
+            var socket = channel = app.Api.CreateChannel();
             await socket.Connect(Vm.Id, app.Key!, ct);
             if (connection != session) return;
             connected = true;
@@ -121,13 +121,13 @@ internal partial class TerminalView : UserControl
         foreach (var item in items.Take(2))
         {
             var button = MakeButton(item.Name, () => Preview(item));
-            button.IsEnabled = connected && !sending;
+            button.IsEnabled = app.Options.Allows("console.send") && connected && !sending;
             button.ToolTip = item.Line;
             button.MaxWidth = 114;
             Quick.Children.Add(button);
         }
         More.Visibility = ShowIf(items.Count > 2);
-        More.IsEnabled = connected && !sending;
+        More.IsEnabled = app.Options.Allows("console.send") && connected && !sending;
         UpdateSend();
         if (mode != Mode.Manager) return;
         Entries.Children.Clear();
@@ -169,7 +169,7 @@ internal partial class TerminalView : UserControl
     {
         if (Send == null || Draft == null || Help == null) return;
         bool valid = Shortcut.Valid(Draft.Text);
-        Send.IsEnabled = connected && !sending && valid;
+        Send.IsEnabled = app.Options.Allows("console.send") && connected && !sending && valid;
         Help.Text = !valid && Draft.Text.Length > 0 ? "仅支持 4096 字节以内的单行命令。" : "请先查看终端提示，确认可以输入命令。";
     }
     void Changed(object s, RoutedEventArgs e) => UpdateSend();
@@ -177,7 +177,7 @@ internal partial class TerminalView : UserControl
     void Preview(object s, RoutedEventArgs e) => Preview(null);
     void Preview(Shortcut? item)
     {
-        if (!connected || sending || mode != Mode.Main || !app.CanConnect(Vm) || !Shortcut.Valid(item?.Line ?? Draft.Text)) return;
+        if (!connected || sending || mode != Mode.Main || !app.Options.Allows("console.send") || !app.CanConnect(Vm) || !Shortcut.Valid(item?.Line ?? Draft.Text)) return;
         Edit(item, Mode.Confirm);
     }
     async void Edit(Shortcut? item, Mode next)
@@ -220,7 +220,7 @@ internal partial class TerminalView : UserControl
             Save(list);
             return;
         }
-        if (mode != Mode.Confirm || !connected || sending || !app.CanConnect(Vm)) return;
+        if (mode != Mode.Confirm || !connected || sending || !app.Options.Allows("console.send") || !app.CanConnect(Vm)) return;
         if (selected != null && !items.Contains(selected)) return;
         string line = selected?.Line ?? Draft.Text;
         if (Line.Text != line || !Shortcut.Valid(line)) return;

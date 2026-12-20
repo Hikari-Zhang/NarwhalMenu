@@ -4,7 +4,7 @@
  <StackPanel Margin="2,6,2,10">
   <StackPanel x:Name="Intro" Margin="0,25,0,18">
    <Image Source="Mark.png" Width="76" Height="76" RenderOptions.BitmapScalingMode="HighQuality"/>
-   <TextBlock x:Name="Welcome" Text="连接独角鲸云" TextAlignment="Center" FontSize="20" FontWeight="Bold" Margin="0,11,0,6"/>
+   <TextBlock x:Name="Welcome" Text="连接账号" TextAlignment="Center" FontSize="20" FontWeight="Bold" Margin="0,11,0,6"/>
    <TextBlock Text="在系统托盘查看所有 VPS 的状态和用量。" TextAlignment="Center" Style="{StaticResource Muted}"/>
   </StackPanel>
   <Border x:Name="Preferences" Style="{StaticResource Card}">
@@ -16,8 +16,8 @@
      <ComboBox x:Name="Presets" SelectionChanged="Preset"/>
     </DockPanel>
     <TextBlock Style="{StaticResource Note}" Text="支持 5–600 秒。仅面板展开时自动刷新。" Margin="0,6,0,10"/>
-    <DockPanel>
-     <TextBlock Text="月流量换算" Width="82"/>
+    <DockPanel Name="ScaleRow">
+     <TextBlock Text="独角鲸云月流量换算" Width="132"/>
      <ComboBox x:Name="Scale"/>
     </DockPanel>
     <Button Content="保存设置" Click="Save" Margin="0,12,0,0"/>
@@ -30,6 +30,7 @@
    <PasswordBox x:Name="Secret" MaxLength="2560" Padding="7" ToolTip="粘贴 API Key" KeyDown="Enter" PasswordChanged="InputChanged"/>
    <Button x:Name="Submit" Style="{StaticResource Primary}" Content="验证并连接" Click="Connect" Margin="0,10,0,5"/>
    <Button x:Name="Retry" Style="{StaticResource Link}" Content="重试已保存的密钥" Click="RetryClick"/>
+   <Button x:Name="QQG" Style="{StaticResource Link}" Content="连接 QQG.NET…" Click="QQGClick"/>
    <Button x:Name="Try" Style="{StaticResource Link}" Content="先用示例数据体验" Click="DemoClick"/>
    <Button x:Name="Disconnect" Style="{StaticResource Flat}" Content="断开账号并移除本机密钥" Click="Forget" Margin="0,4"/>
   </StackPanel>

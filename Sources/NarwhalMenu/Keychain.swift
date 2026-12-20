@@ -8,11 +8,13 @@ protocol SecretStore {
 }
 
 struct Keychain: SecretStore {
+    var account = "api.fuckip.me"
+    var label = "独角鲸云"
     enum Issue: Error { case unavailable }
     private var selector: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: "local.narwhalmenu.api",
-         kSecAttrAccount as String: "api.fuckip.me"]
+         kSecAttrAccount as String: account]
     }
 
     func read() throws -> String? {
@@ -32,7 +34,7 @@ struct Keychain: SecretStore {
         var status = SecItemUpdate(selector as CFDictionary, values as CFDictionary)
         if status == errSecItemNotFound {
             var insert = selector.merging(values) { _, new in new }
-            insert[kSecAttrLabel as String] = "NarwhalMenu · 独角鲸云"
+            insert[kSecAttrLabel as String] = "WhaleDock · " + label
             insert[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
             status = SecItemAdd(insert as CFDictionary, nil)
         }

@@ -29,7 +29,14 @@ public sealed record Instance
     public decimal? PriceMonthly { get; init; }
     public bool? AutoRenew { get; init; }
 
-    public string ShortId => Id.ToString()[..8];
+    [JsonIgnore] public string? ExternalId { get; init; }
+    [JsonIgnore] public string? RenewalPrice { get; init; }
+    [JsonIgnore] public double? TrafficUsedGb { get; init; }
+    [JsonIgnore] public DateTimeOffset? CpuSample { get; init; }
+    [JsonIgnore] public DateTimeOffset? MemorySample { get; init; }
+    [JsonIgnore] public string? MonitorNotice { get; init; }
+    public string DisplayId => ExternalId ?? Id.ToString();
+    public string ShortId => ExternalId ?? Id.ToString()[..8];
     public string Name => new[] { Remark, MachineName, MachineEntryHost }
         .FirstOrDefault(s => !string.IsNullOrWhiteSpace(s))?.Trim() ?? "VPS " + ShortId;
     public string Region => MachineRegion?.ToUpperInvariant() ?? "";
@@ -47,8 +54,8 @@ public sealed record Instance
     };
     public bool Running => Power == "运行中";
     public double? Memory => RamMb > 0 && RamUsedMb >= 0 ? 100d * RamUsedMb / RamMb : null;
-    public double? Traffic(double divisor) => divisor > 0 && MonthlyTrafficIn >= 0 && MonthlyTrafficOut >= 0
-        ? (MonthlyTrafficIn + MonthlyTrafficOut) / divisor : null;
+    public double? Traffic(double divisor) => TrafficUsedGb ?? (divisor > 0 && MonthlyTrafficIn >= 0 && MonthlyTrafficOut >= 0
+        ? (MonthlyTrafficIn + MonthlyTrafficOut) / divisor : null);
     public DateTimeOffset? Expiry => Timestamp(ExpiresAt);
     public DateTimeOffset? HostExpiry => Timestamp(MachineExpiresAt);
     static DateTimeOffset? Timestamp(double? n)
@@ -58,7 +65,7 @@ public sealed record Instance
     }
     public bool Due(DateTimeOffset now) => Expiry <= now.AddHours(72);
     public int Priority(DateTimeOffset now) => Power == "异常" ? 0 : Power == "已停止" ? 1 : Due(now) ? 2 : 3;
-    public bool Matches(string query) => new[] { Name, MachineName, Region, Id.ToString(), MachineEntryHost }
+    public bool Matches(string query) => new[] { Name, MachineName, Region, DisplayId, MachineEntryHost }
         .Any(value => value?.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase) == true);
     public bool SameTarget(Instance next) => Id == next.Id && UserId == next.UserId && Name == next.Name
         && Region == next.Region && MachineEntryHost == next.MachineEntryHost && Power == next.Power;

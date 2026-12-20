@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "net.qqg.cloud",
+  "displayName": "QQG.NET",
+  "version": "1.0.0",
+  "hostApi": 1,
+  "kind": "provider",
+  "runtime": "builtin",
+  "platforms": ["macos", "windows"],
+  "account": {
+    "multiple": true,
+    "fields": [
+      { "id": "alias", "type": "text", "label": "账号别名", "maxLength": 40 },
+      { "id": "username", "type": "text", "label": "注册邮箱或手机号", "required": true },
+      { "id": "token", "type": "secret", "label": "API Token", "required": true }
+    ]
+  },
+  "origins": { "api": "https://www.qqg.net", "website": "https://www.qqg.net/productList.htm" },
+  "capabilities": [
+    { "id": "instances.read", "title": "实例列表与电源状态", "scope": "connection", "requiredForMonitoring": true },
+    { "id": "metrics.read", "title": "CPU 与内存", "scope": "connection", "requires": ["instances.read"], "default": true },
+    { "id": "traffic.read", "title": "月流量", "scope": "connection", "requires": ["instances.read"], "default": true }
+  ],
+  "ui": {
+    "cardFields": ["cpuPercent", "memoryPercent", "traffic", "expiry", "price"],
+    "details": ["externalID", "host", "system", "sampleTime", "billingCycle"],
+    "actions": [],
+    "tabs": [
+      { "id": "servers", "title": "QQG 实例", "view": "instances", "scope": "connection", "requires": ["instances.read"], "defaultVisible": false }
+    ]
+  }
+}

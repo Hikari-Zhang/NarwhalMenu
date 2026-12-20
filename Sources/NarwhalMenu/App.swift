@@ -7,11 +7,41 @@ final class NarwhalApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let popover = NSPopover()
     private var item: NSStatusItem!
     private var guide: NSPanel?
+    private var pluginWindow: NSWindow?
+
+    private func showPlugins() {
+        popover.performClose(nil)
+        if pluginWindow == nil {
+            let window = NSWindow(contentViewController: NSHostingController(rootView: PluginSettings(model: model)))
+            window.title = "鲸港设置"
+            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.isReleasedWhenClosed = false
+            window.center()
+            NotificationCenter.default.addObserver(self, selector: #selector(settingsClosed),
+                name: NSWindow.willCloseNotification, object: window)
+            pluginWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        pluginWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func settingsClosed() {
+        model.accounts.cancelValidation()
+        model.closeSettings()
+        pluginWindow = nil
+    }
     private var presentationID: UUID?
     private var outsideClickMonitor: Any?
     private var localClickMonitor: Any?
 
     static func main() {
+        if CommandLine.arguments.contains("--check-plugins") {
+            let registry = Monitor().accounts.registry
+            for spec in registry.manifests {
+                print(spec.id, spec.version, spec.ui.tabs.map { $0.title }.joined(separator: ", "))
+            }
+            return
+        }
         let app = NSApplication.shared
         let delegate = NarwhalApp()
         app.setActivationPolicy(.accessory)
@@ -25,7 +55,7 @@ final class NarwhalApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if let button = item.button {
             button.image = Mark.normalStatus
             button.imagePosition = .imageLeading
-            button.setAccessibilityLabel("NarwhalMenu")
+            button.setAccessibilityLabel("WhaleDock")
             button.action = #selector(togglePanel)
             button.target = self
         }
@@ -34,6 +64,11 @@ final class NarwhalApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.delegate = self
         model.onChange = { [weak self] in self?.updateStatus() }
         model.openBrowser = { [weak self] in self?.startBrowserConnection() }
+        model.showPlugins = { [weak self] in self?.showPlugins() }
+        model.showQQG = { [weak self] in
+            self?.model.addingQQG = true
+            self?.showPlugins()
+        }
         model.restore()
         updateStatus()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(wake),
@@ -47,7 +82,7 @@ final class NarwhalApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let menu = NSMenu()
         let main = NSMenuItem()
         main.submenu = NSMenu()
-        main.submenu?.addItem(withTitle: "退出 NarwhalMenu", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        main.submenu?.addItem(withTitle: "退出 WhaleDock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(main)
         let edit = NSMenuItem()
         let actions = NSMenu(title: "编辑")
@@ -65,7 +100,7 @@ final class NarwhalApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 286, height: 126),
                             styleMask: [.titled, .closable, .nonactivatingPanel, .utilityWindow],
                             backing: .buffered, defer: false)
-        panel.title = "NarwhalMenu"
+        panel.title = "WhaleDock"
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.isFloatingPanel = true
@@ -78,10 +113,10 @@ final class NarwhalApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         guide = panel
         panel.orderFrontRegardless()
-        let url = URL(string: "https://dash.fuckip.me/")!
+        guard model.options.enabled, let url = model.manifest.origins["website"].flatMap(URL.init(string:)) else { return }
         NSWorkspace.shared.open(url, configuration: .init()) { [weak panel] _, error in
             if error != nil {
-                DispatchQueue.main.async { panel?.title = "请手动打开 dash.fuckip.me" }
+                DispatchQueue.main.async { panel?.title = "请手动打开官网" }
             }
         }
     }
@@ -101,6 +136,7 @@ final class NarwhalApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func showPanel() {
         guard let button = item?.button, let window = button.window else { return }
+        pluginWindow?.close()
         // At launch the status item can still be offscreen until AppKit places it.
         let center = NotificationCenter.default
         center.removeObserver(self, name: NSWindow.didChangeScreenNotification, object: window)
@@ -204,12 +240,18 @@ final class NarwhalApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     static func updateStatus(_ button: NSStatusBarButton, model: Monitor) {
-        let dimmed = model.mode != .demo && (model.failure != nil || model.stale)
+        let dimmed = model.hasOthers ? !model.primaryFresh && !model.connections.contains(where: { $0.current })
+            && model.connections.allSatisfy { $0.error != nil || $0.snapshot != nil }
+            : model.mode != .demo && (model.failure != nil || model.stale)
         let title: String
         let hint: String
         if model.mode == .demo {
             title = ""
             hint = "演示模式"
+        } else if model.hasOthers {
+            let failed = model.connections.filter { !$0.current }.count + (model.mode == .live && !model.primaryFresh ? 1 : 0)
+            title = dimmed ? "" : (model.aggregateIssues > 0 ? " \(model.aggregateIssues)" : "") + (failed > 0 ? " ·" : "")
+            hint = "\(model.aggregateRunning) / \(model.aggregateCount) 运行中，\(failed) 个账号未同步"
         } else if dimmed {
             title = ""
             hint = model.failure?.message ?? "数据已过期"
@@ -221,7 +263,7 @@ final class NarwhalApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             hint = "\(model.running) / \(model.all.count) 运行中，\(model.issues) 台待处理"
         } else {
             title = ""
-            hint = model.busy ? "正在同步…" : "连接独角鲸云"
+            hint = model.options.enabled ? (model.busy ? "正在同步…" : "连接" + model.manifest.displayName) : "未启用服务商插件"
         }
         button.title = title
         // Swap template images so the menu bar redraws even when the title stays empty.
@@ -231,7 +273,7 @@ final class NarwhalApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.needsDisplay = true
         }
         button.setAccessibilityHelp(hint)
-        button.toolTip = "NarwhalMenu · " + hint + (model.snapshot.map { "\n更新于 " + $0.fetched.formatted() } ?? "")
+        button.toolTip = "WhaleDock（鲸港）· " + hint + (model.snapshot.map { "\n更新于 " + $0.fetched.formatted() } ?? "")
     }
 }
 
@@ -244,7 +286,7 @@ private struct ReturnGuide: View {
             Text("已登录可直接进入「账号设置」。复制已有的 API 密钥后，回到应用粘贴。")
                 .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Button(action: done) {
-                Text("返回 NarwhalMenu").frame(maxWidth: .infinity)
+                Text("返回 WhaleDock").frame(maxWidth: .infinity)
             }.controlSize(.large).buttonStyle(.borderedProminent).tint(ocean)
         }.padding(14).frame(width: 286, height: 126)
     }

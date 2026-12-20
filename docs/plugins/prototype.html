@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>WhaleDock 鲸港 · 插件管理设计预览</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#182d3d;background:#e9eff3;font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;--muted:#617584;--accent:#007b80;--line:#dfe7eb;--green:#087958;--orange:#ab5512;--soft:#edf6f6}button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button{background:none;border:0;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:8px 11px;font-weight:500;transition:background .13s}button:hover{background:#183d5610}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #4dbac4;outline-offset:2px}button:disabled{opacity:.45;cursor:default}select,input{max-width:100%;background:white;border:1px solid #d4e0e5;border-radius:8px;padding:7px 10px;min-width:0}select{font-size:13px}input{width:100%}h1,h2,h3,p{margin:0}h1{font-size:25px;letter-spacing:-.5px}h2{font-size:18px}h3{font-size:15px}small,.small{font-size:12px;font-weight:400;color:var(--muted)}.muted{color:var(--muted);font-size:13px}.teal{color:var(--accent)}.row,.spread{display:flex;align-items:center;gap:10px}.spread{justify-content:space-between}.wrap{flex-wrap:wrap}.grow{flex:1;min-width:0}.break{overflow-wrap:anywhere}.icon{width:18px;height:18px;flex:none;vertical-align:middle;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}.top{max-width:1310px;margin:0 auto;padding:27px 30px 20px}.top b{font-size:17px}.badge{padding:3px 8px;font-size:11px;color:#526775;background:#eef3f6;border-radius:6px;white-space:nowrap}.top .badge{background:#d9e4e9}.app{display:grid;grid-template-columns:182px minmax(470px,1fr) 400px;margin:0 auto;max-width:1250px;min-height:685px;border:1px solid #d1dce1;background:white;box-shadow:0 22px 60px #21445b15;border-radius:22px;overflow:hidden}.shell{padding:0 30px 30px}nav{background:#f6f9fa;padding:26px 14px;display:flex;flex-direction:column;border-right:1px solid var(--line)}.navtitle{color:#687e8c;font-size:12px;padding:0 12px 11px;font-weight:600}.navtitle.second{margin-top:28px}nav button{width:100%;justify-content:flex-start;padding:11px 12px;margin-bottom:4px;gap:10px;color:#415766}nav .selected,.seg .sel{background:#dcefed;color:#006e71;font-weight:600}nav .status{margin-top:auto;padding:18px 10px 0;line-height:1.7}main{padding:27px 29px;min-width:0}.primary,.danger{background:var(--accent);color:white;padding:9px 14px;white-space:nowrap}.primary:hover{background:#006369}.outline{border:1px solid #d4dfe4;background:white;padding:6px 11px;color:#2f4959;font-size:13px}.outline:hover{background:#f3f7f8}.danger{background:#ad3f35}.danger:hover{background:#922f28}.red{color:#b43e37}.intro{margin-top:5px;color:var(--muted);font-size:13px}.header{margin-bottom:23px}.brand{display:grid;place-items:center;flex:none;width:43px;height:43px;border-radius:13px;background:linear-gradient(150deg,#20c7bc,#0065a3);color:white;font-size:22px;font-weight:750}.brand.q{background:linear-gradient(145deg,#4d5acc,#282972)}.brand.n{background:linear-gradient(145deg,#eb9b35,#bd5124)}.brand .icon{width:23px;height:23px}.tiny{width:31px;height:31px;border-radius:9px;font-size:16px}.whale{width:78%;fill:currentColor}.box{border:1px solid var(--line);border-radius:14px;background:white;margin:12px 0 18px;overflow:hidden}.box>div+div{border-top:1px solid #e8eef1}.line{padding:14px 16px;gap:12px}.line b{font-size:14px}.plugin{padding:18px}.plugin .foot{margin-top:16px;padding-top:13px;border-top:1px solid #ebf0f3}.plugin h2{font-size:17px}.switch{position:relative;display:inline-block;flex:none;width:36px;height:21px;border-radius:20px;background:#bdcbd2;padding:0}.switch:hover{background:#aabdc5}.switch:after{display:block;content:'';position:absolute;width:15px;height:15px;top:3px;left:3px;border-radius:50%;background:white;box-shadow:0 1px 3px #15304a30}.switch[aria-checked=true]{background:#00877e}.switch[aria-checked=true]:after{left:18px}.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:6px;vertical-align:2px}.good{color:var(--green)}.warning{color:var(--orange)}.note{display:flex;gap:9px;padding:13px 14px;border-radius:10px;font-size:12.5px;background:#eef7f7;color:#3a6368;line-height:1.7}.note .icon{margin-top:2px}.warn{background:#fff4e6;color:#91450b}.section{margin:21px 0 8px}.seg{display:flex;gap:4px;background:#f0f4f6;padding:4px;border-radius:10px;margin:18px 0}.seg button{flex:1;font-size:13px;padding:6px 3px;color:#5b6e7d}.seg .sel{background:white;box-shadow:0 1px 4px #24414d1c;color:#16364b}.back{padding:4px 0;margin-bottom:16px;color:var(--accent);font-size:13px}.link{padding:5px;color:var(--accent);font-size:13px}.log{padding:10px 0;font-size:13px;border-bottom:1px solid var(--line)}
+aside{position:relative;background:linear-gradient(135deg,#c9e5e2,#b2d0df 62%,#91b8ce);padding:24px 19px 21px;isolation:isolate;overflow:hidden}.water{position:absolute;bottom:0;width:100%;height:58%;left:0;z-index:-1}.preview-title{margin:0 4px 15px;font-weight:600;color:#295364}.preview-title button{padding:4px 8px;font-size:12px}.tray{background:#255267d9;color:white;border-radius:11px;height:31px;padding:0 12px;justify-content:flex-end;gap:11px;font-size:12px}.tray .whale{width:24px}.tray .icon{width:15px}.popover{background:#fcfdfefa;border:1px solid #ffffffd6;box-shadow:0 13px 28px #11415b29;border-radius:18px;margin-top:11px;padding:14px 13px 10px;position:relative;font-size:13px}.popover:before{content:'';position:absolute;right:92px;top:-7px;border-radius:3px 0 0;background:#f9fcfd;width:14px;height:14px;transform:rotate(45deg)}.popover button{font-size:12px;padding:5px}.popover .seg{margin:0;flex:1}.popover .row{gap:6px}.popover select{font-size:12px;padding:4px 6px;max-width:170px}.summary{display:flex;padding:13px 0 10px;align-items:center}.summary>div{flex:1;text-align:center;border-right:1px solid var(--line)}.summary>div:last-child{border:0}.summary strong{display:block;font-size:18px;line-height:1.2;font-variant-numeric:tabular-nums}.summary small{font-size:11px}.cards{max-height:324px;overflow-y:auto;padding:1px 2px 4px}.card{background:#fff;border:1px solid #dce6ea;box-shadow:0 2px 5px #33566c07;padding:12px;margin-top:9px;border-radius:12px}.card .state{padding:0}.card small{font-size:11px}.card b{font-size:13px}.card .badge{font-size:10px;padding:2px 5px}.meters{display:flex;gap:14px;margin:9px 0 5px}.meters div{flex:1;font-size:11px;color:#576e7e}.track{height:4px;border-radius:5px;background:#eaf0f4;margin-top:4px;overflow:hidden}.track i{display:block;height:100%;border-radius:5px;background:#269fba}.meterline{font-size:11px;margin-top:6px;color:#486476}.details{border-top:1px solid var(--line);margin-top:8px;padding-top:6px}.cards .line{padding:7px 0}.cards .line b{font-size:12px}.footbar{border-top:1px solid var(--line);padding:7px 0 0;margin-top:7px}.footbar button{font-size:11.5px}.empty{text-align:center;color:#657887;padding:36px 8px}.empty .icon{width:32px;height:32px;margin-bottom:8px}.empty p{margin-bottom:10px}.dim{opacity:.45}.sub{font-size:12px;color:#567381;margin-top:12px}.group{font-size:11px;font-weight:600;color:#536c7b;margin-top:10px}.card .state{font-size:11px;white-space:nowrap}.clip{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.seg .sel:disabled{opacity:1}dialog{border:1px solid var(--line);border-radius:18px;background:white;padding:22px 24px;color:#193345;max-width:min(440px,95vw);width:100%;box-shadow:0 14px 70px #13273325}dialog::backdrop{background:#152c4060;backdrop-filter:blur(3px)}dialog footer{display:flex;justify-content:flex-end;gap:8px;margin-top:22px}dialog p,dialog label{display:block;margin:13px 0;font-size:13px;color:#526a77}dialog label input{margin-top:5px}dialog .choice{width:100%;padding:14px 10px;text-align:left;justify-content:flex-start}.choice:not(:last-child){border-bottom:1px solid var(--line)}#toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#193b4b;color:white;border-radius:12px;font-size:13px;padding:10px 18px;box-shadow:0 4px 12px #25415422;z-index:20;pointer-events:none;max-width:90vw}#toast:empty{display:none}.mobile{display:none}
+@media(max-width:1140px){.shell{padding:0 12px 12px}.top{padding:16px}.app{grid-template-columns:150px minmax(395px,1fr) 355px}aside{padding:20px 12px}main{padding:22px 18px}nav{padding:22px 8px}.plugin{padding:14px}.line{padding:12px}.popover{padding:12px 9px}}
+@media(max-width:940px){.app{grid-template-columns:1fr 360px}nav{grid-column:1/-1;display:flex;flex-direction:row;gap:6px;padding:8px 12px;overflow:auto;border-bottom:1px solid var(--line)}nav button{flex:none;width:auto;white-space:nowrap;margin:0;padding:9px}.navtitle,nav .status{display:none}aside{min-height:610px}main{padding:20px 15px}.header .primary{padding:8px}.row,.spread{gap:7px}}
+@media(max-width:772px){.app{display:block;min-height:0}.shell{max-width:600px;margin:auto;padding:0 8px 15px}.top{max-width:600px;margin:auto;padding:14px}.top .badge,.top .small,.hideSm{display:none}.mobile{display:inline-flex}nav{flex-wrap:wrap;gap:1px;padding:6px}nav button{font-size:12px;padding:7px}nav .icon{display:none}.top button{font-size:12px;padding:5px}.header h1{font-size:22px}.line{padding:12px 10px}.seg{overflow:auto}.seg button{white-space:nowrap}.plugin .brand{width:36px;height:36px}.line .brand{display:none}aside{padding:18px 12px;min-height:540px}.popover{max-width:400px;margin:12px auto}.top b{font-size:15px}main{padding:18px 13px}.header{margin-bottom:15px}.top .row{gap:4px}.box .outline{padding:5px 8px}.navtitle{display:none}}
+.panel-tabs,.panel-tabs button{min-width:0}.panel-tabs button{white-space:nowrap}.popover .tab-more{letter-spacing:1px;color:var(--accent);padding:5px 2px}.tab-controls{gap:7px}.tab-controls button.link{font-size:17px}.tab-controls button:disabled{opacity:.22}#dialogtitle,dialog .choice{overflow-wrap:anywhere}
+@media(max-width:400px){.popover>.row>.brand{display:none}.tab-controls{gap:3px}}
+</style></head><body>
+<header class="top spread"><div class="row"><span id="logo"></span><b>WhaleDock</b><span class="badge">插件系统 · 设计预览</span></div><div class="row"><span class="small">离线演示 · 不保存任何数据</span><button data-a="preview" class="mobile">看面板 ↓</button><button data-a="reset" id="reset">重置演示</button></div></header>
+<div class="shell"><div class="app"><nav aria-label="设置导航"></nav><main></main><aside aria-label="面板预览"></aside></div></div><dialog aria-labelledby="dialogtitle"></dialog><div id="toast" role="status"></div>
+
+<script>
+
+const $=q=>document.querySelector(q)
+const whale='<svg aria-hidden="true" class="whale" viewBox="0 0 100 100"><path transform="translate(0 100) scale(1 -1)" fill-rule="evenodd" d="M22 43C8 41 2 46 0 56C7 57 13 56 18 52C14 60 13 66 15 72C25 68 30 61 28 49C38 41 39 54 48 62C56 70 68 72 77 67L99 91L85 61C101 45 87 21 63 18C40 14 27 29 22 43ZM78 48.5a4.5 4.5 0 1 1 -9 0a4.5 4.5 0 1 1 9 0"/></svg>'
+const paths=[
+'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 17.5h7M17.5 14v7',
+'M16 8a4 4 0 1 1 -8 0a4 4 0 1 1 8 0M4 21v-2a8 5 0 0 1 16 0v2',
+'M3 4h18v16H3zM3 9h18M10 9v11',
+'M3 7h10m4 0h4M3 17h4m4 0h10M17 7a2 2 0 1 1 -4 0a2 2 0 1 1 4 0M11 17a2 2 0 1 1 -4 0a2 2 0 1 1 4 0',
+'M2 12h5l3-9 4 18 3-9h5','M5 12h14M12 5v14',
+'M12 22a10 10 0 1 1 0-20a10 10 0 1 1 0 20M12 11v6M12 7v.5',
+'M21 4v6h-6M3 20v-6h6M21 10a9 9 0 0 0-17-2M3 14a9 9 0 0 0 17 2',
+'M2 8Q12 0 22 8M5 12q7-6 14 0M8 16q4-4 8 0M12 19v1']
+const icon=i=>`<svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="${paths[i]}"/></svg>`
+const brand=(p='',tiny=true)=>`<span class="brand ${p} ${tiny?'tiny':''}">${p==='q'?'Q':p==='n'?'N':whale}</span>`
+$('#logo').innerHTML=brand()
+const btn=(a,t,c='',title='')=>`<button data-a="${a}" class="${c}" ${title?`title="${title}" aria-label="${title}"`:''}>${t}</button>`
+const sw=(a,b,t)=>`<button data-a="${a}" class="switch" role="switch" aria-label="${t}" aria-checked="${!!b}"></button>`
+const line=(t,d,x='')=>`<div class="line spread"><div class="grow break"><b>${t}</b>${d?`<div class="small">${d}</div>`:''}</div>${x}</div>`
+const box=s=>`<div class="box">${s}</div>`
+const note=(s,w=false)=>`<div class="note ${w?'warn':''}">${icon(6)}<span>${s}</span></div>`
+const seg=(a,names,k)=>`<div class="seg">${names.map((t,i)=>btn(`${a}:${i}`,t,i==k?'sel':'')).join('')}</div>`
+const select=(a,t,list,k)=>`<select aria-label="${t}" data-s="${a}">${list.map(([v,n])=>`<option value="${v}" ${k==v?'selected':''}>${n}</option>`).join('')}</select>`
+const heading=(t,d,x='')=>`<div class="header"><div class="spread"><h1>${t}</h1>${x}</div><p class="intro">${d}</p></div>`
+const nav=['插件','账号','界面','通用','同步与诊断']
+const names={w:'独角鲸云',q:'QQG.NET',n:'北辰云'}
+const domains={w:'api.fuckip.me',q:'qqg.example',n:'north.example'}
+const features={metrics:'CPU 与内存',traffic:'月流量',balance:'账户余额',renew:'单次续费',restart:'重启实例',console:'打开终端',send:'发送命令'}
+const writes=['renew','restart','console','send']
+const deps={renew:'balance',send:'console'}
+const fields={metrics:'CPU 与内存',traffic:'月流量',expiry:'到期日',price:'月付价格'}
+
+const home={key:'home',title:'我的 VPS',kind:'instances'}
+const contributions=[
+  {key:'w.market',p:'w',title:'选购 VPS',kind:'catalog',requires:'plans',byDefault:true},
+  {key:'q.usage',p:'q',title:'流量看板',kind:'usage',requires:'traffic'},
+  {key:'n.usage',p:'n',title:'流量看板',kind:'usage',requires:'traffic'}
+]
+const initialTabs=()=>contributions.filter(t=>t.byDefault).map(t=>({...t,visible:true}))
+const tabSource=t=>t===home?'鲸港':t.kind==='saved'?'自定义 · '+(names[t.p]||'全部平台')+(t.due?' · 7 天内到期':' · 全部实例'):names[t.p]
+function unavailable(t){
+  if(t.p&&!plugins[t.p]?.on)return '插件已停用'
+  if(t.kind==='catalog'&&!plugins[t.p][t.requires])return '公开套餐已关闭'
+  if(t.kind==='usage'&&!active().some(a=>a.p===t.p&&a[t.requires]))return '需要已开启流量的账号'
+  return ''
+}
+const availableTabs=()=>[home,...ui.tabs.filter(t=>t.visible&&!unavailable(t))]
+const selected=()=>availableTabs().find(t=>t.key===panelKey)||home
+const tabLabel=t=>availableTabs().some(x=>x.key!==t.key&&x.title===t.title)?`${t.title} · ${tabSource(t)}`:t.title
+function tabBar(){
+  const all=availableTabs(),current=selected()
+  const visible=current===home?all.slice(0,2):[home,current]
+  const pills=visible.map(t=>btn('panel:'+t.key,`<span class="clip">${tabLabel(t)}</span>`,t===current?'sel':'',tabLabel(t)+' · '+tabSource(t))).join('')
+  return (all.length===1?'<b class="grow">我的 VPS</b>':`<div class="seg panel-tabs">${pills}</div>`)+btn('moreTabs','•••','tab-more','全部页签与管理')
+}
+function manageTabs(){
+  const rows=ui.tabs.map((t,i)=>{
+    const status=unavailable(t)
+    const move=(d,text,title)=>`<button class="link" data-a="move:${t.key}:${d}" aria-label="${title}${t.title}" ${ui.tabs[i+d]?'':'disabled'}>${text}</button>`
+    const controls=`<div class="row tab-controls">${move(-1,'↑','上移')}${move(1,'↓','下移')}${sw('visible:'+t.key,t.visible,'显示'+t.title)}${btn('untab:'+t.key,'×','link red','移除'+t.title)}</div>`
+    return line(t.title,tabSource(t)+(status?` · <span class="warning">${status}</span>`:t.visible?'':' · 已隐藏'),controls)
+  }).join('')
+  return `<div class="spread"><h3>面板页签</h3>${btn('addTab',icon(5)+'添加页签','primary')}</div>`+
+    box(line(home.title,'鲸港 · 汇总所有平台','<span class="badge">固定首页</span>')+rows)+
+    note('插件提供专属页面，你也可以把常用筛选保存为页签。隐藏或移除页签会保留功能授权。')
+}
+function addTabDialog(){
+  const candidates=contributions.filter(t=>plugins[t.p]&&!ui.tabs.some(x=>x.key===t.key))
+  const choices=candidates.map(t=>{
+    const reason=unavailable(t)
+    return `<button class="choice" data-a="append:${t.key}" ${reason?'disabled':''}>${brand(t.p)}<span class="grow">${t.title}<br><small>${names[t.p]} · ${reason||(t.kind==='catalog'?'公开套餐':'已授权账号的月流量')}</small></span>${reason?'':icon(5)}</button>`
+  }).join('')
+  return modal('添加页签','<p>来自已安装的插件</p>'+box(choices||line('已全部添加','隐藏的页签可在「界面」中重新显示。'))+
+    '<p>自定义实例列表</p>'+box(btn('newView',icon(5)+'按平台或到期时间创建','choice')))
+}
+function tabAccounts(t){
+  if(t.kind==='catalog')return []
+  return active().filter(a=>{
+    if(t===home)return scope==='all'||scope===a.p||scope==a.id
+    return (!t.p||t.p===a.p)&&(!t.requires||a[t.requires])
+  })
+}
+function tabBody(t){
+  const list=tabAccounts(t)
+  const items=instances(list).filter(x=>!t.due||x.days<=7)
+  const header=`<p class="sub">${tabSource(t)} · ${items.length} 台实例</p>`
+  if(t.kind==='catalog')return `<p class="sub">${names[t.p]} · 公开套餐 · 无需登录</p>`+box(line('东京 · 基础','1 核 · 1 GB · 500 GB','$5 / 月')+line('大阪 · 轻量','1 核 · 512 MB · 200 GB','$3 / 月'))
+  if(t.kind==='usage')return header+'<div class="cards">'+items.map(x=>`<div class="card"><div class="spread"><b>${x.name}</b><span>${x.used} / ${x.total} GB</span></div>${track(x.used/x.total*100,'#1db3a9')}<small class="break">${x.a.name} · ${x.a.error?'缓存 '+x.a.error:'已用 '+Math.round(x.used/x.total*100)+'%'}</small></div>`).join('')+'</div>'
+  return header+(items.length?`<div class="cards">${items.map(card).join('')}</div>`:'<div class="empty">暂无符合条件的实例</div>')
+}
+
+const defaultUI=()=>({metrics:true,traffic:true,expiry:true,price:true,group:0,tabs:initialTabs()})
+let plugins,accounts,next,ui,page,detail,tab,id,scope,panelKey,seq,interval,unit,stamp,toastTimer
+function add(p,name,legacy=false){
+  accounts.push({id:++next,p,name,on:true,metrics:true,traffic:true,balance:legacy,read:!legacy,renew:legacy,restart:legacy,console:legacy,send:legacy,rate:0})
+  return next
+}
+function reset(){
+  clearTimeout(toastTimer);$('#toast').textContent=''
+  plugins={w:{on:true,plans:true},q:{on:true}}
+  accounts=[];next=0;ui=defaultUI();page=tab=seq=0;panelKey='home';scope='all';detail=''
+  interval=30;unit=0;stamp='09:41'
+  id=add('w','个人',true);add('q','工作室')
+}
+const members=p=>accounts.filter(a=>a.p===p)
+const active=()=>accounts.filter(a=>a.on&&plugins[a.p].on)
+const current=()=>accounts.find(a=>a.id===id)
+const tag=p=>`<span class="badge">${p==='w'?'内置':'模拟插件'}</span>`
+const dot=(s,c='good')=>`<span class="small ${c}"><i class="dot"></i>${s}</span>`
+const rates=[10,30,60,300].map(v=>[v,v+' 秒'])
+function pluginsPage(){
+  return heading('插件','每个平台安装一次，可以连接多个账号。',btn('add',icon(5)+'添加插件','primary'))+
+  Object.entries(plugins).map(([p,v])=>{
+    const list=members(p),count=list.filter(a=>a.on).length,err=list.some(a=>a.on&&a.error)
+    const status=!v.on?dot('已停用','muted'):!list.length?dot('尚未连接账号','muted'):!count?dot('账号已暂停','muted'):err?dot('同步异常','warning'):dot(`${count} 个账号同步正常`)
+    return `<section class="box plugin"><div class="row">${brand(p,false)}<div class="grow"><div class="row wrap"><h2>${names[p]}</h2>${tag(p)}</div><div class="muted">${p==='w'?'监控、选购、续费、重启与终端':'只读监控 · 实例、用量与流量'}</div></div>${sw('enable:'+p,v.on,names[p])}</div><div class="foot spread">${status}${btn('manage:'+p,'管理 →','outline')}</div></section>`
+  }).join('')+note('停用插件会停止同步并隐藏相关卡片，保留账号和设置。<br>QQG.NET 仅用于演示，实际接口与权限待验证。')
+}
+const bind=p=>btn('bind:'+p,icon(5)+'添加账号','link')
+function accountList(p){
+  return `<div class="section spread"><b>${names[p]}${plugins[p].on?'':' · 已停用'}</b>${plugins[p].on?bind(p):btn('enable:'+p,'启用插件','outline')}</div>`+
+  box(members(p).map(a=>line(`${a.name}　${a.read?'仅监控':'自定义'}`,!plugins[p].on?'插件已停用':!a.on?'已暂停':a.error?'连接超时':'上次同步 '+(a.synced||'09:41'),`<div class="row">${btn('account:'+a.id,'功能','outline')}${btn('drop:'+a.id,'断开','link red')}${sw('pause:'+a.id,a.on,'同步 '+a.name)}</div>`)).join('')||line('尚未连接',p==='w'?'无需账号即可查看公开套餐。':'添加账号后才会同步实例。'))
+}
+function settings(p){
+  const a=current()
+  if(!a)return accountList(p)
+  const basic=Object.keys(features).filter(f=>p==='w'||['metrics','traffic'].includes(f))
+  const toggle=f=>{
+    const dep=deps[f]
+    const reason=writes.includes(f)&&a.read?'仅监控已开启':dep&&!a[dep]?'需先开启'+features[dep]:''
+    return line(features[f],reason|| (writes.includes(f)?'每次执行前再次确认':''),reason?'':sw('feature:'+f,a[f],features[f]))
+  }
+  return line('当前账号','',select('account','当前账号',members(p).map(x=>[x.id,x.name]),id))+
+  (!plugins[p].on||!a.on?note('当前未同步。以下设置将在恢复同步后生效。',true):'')+
+  box((p==='w'?line('仅监控','开启后撤销操作授权，关闭后需逐项授权。',sw('feature:read',a.read,'仅监控')):'')+
+  line('实例列表与详情','监控必需，暂停账号可停止读取。')+basic.map(toggle).join(''))+
+  box(line('刷新间隔','优先于全局设置',select('rate','账号间隔',[[0,`跟随全局 · ${interval} 秒`],...rates],a.rate)))
+}
+function manage(p){
+  const v=plugins[p]
+  return btn('nav:0','← 所有插件','back')+`<div class="row">${brand(p,false)}<h1 class="grow">${names[p]}</h1>${tag(p)}${sw('enable:'+p,v.on,names[p])}</div>`+
+  seg('tab',['账号','功能','插件设置','权限与版本'],tab)+[
+    ()=>accountList(p)+note('暂停保留连接。断开时移除该账号的本机凭据与缓存，已提交的操作仍可核对。'),
+    ()=>settings(p),
+    ()=>p==='w'?box(line('公开套餐','控制独角鲸云的「选购 VPS」页签，无需登录',sw('plans',v.plans,'公开套餐'))+line('月流量换算','所有账号的默认单位',select('unit','月流量换算',[[0,'二进制 GB'],[1,'十进制 GB'],[2,'原值为 GB']],unit)))+note('仅在确认服务商的原始单位后修改。原型使用已换算的示例值。'):note('此示例插件没有独立设置，可在「功能」中调整账号的刷新间隔。'),
+    ()=>box(line('模拟版本 1.'+(v.updated?'1':'0')+'.0',p==='w'?'内置 · 随鲸港更新':'演示发布者 · 本地只读包',p!=='w'&&!v.updated?btn('update:'+p,'预览更新','outline'):'')+line('可访问的域名',domains[p]+(v.updated?'、stats.'+domains[p]:'')+(p==='w'?' · HTTPS / WSS · 官网跳转 dash.fuckip.me':' · 占位地址'))+line('能力范围',p==='w'?'公开目录、实例、指标、余额、续费、重启和终端':'读取实例、指标与流量'))+note('具体授权按账号管理。插件升级需要新权限时，先保留当前版本，等待确认。')+(p!=='w'?btn('remove:'+p,'卸载插件','red'):'')
+  ][tab]()
+}
+
+
+function pageContent(){
+  if(detail)return manage(detail)
+  if(page===0)return pluginsPage()
+  if(page===1)return heading('账号','按账号管理同步、授权和刷新频率。')+Object.keys(plugins).map(accountList).join('')
+  if(page===2)return heading('界面','自定义菜单栏页签和实例卡片。',btn('restore','恢复默认','outline'))+
+    manageTabs()+'<h3 class="section">实例排列</h3>'+seg('group',['混合列表','按平台分组'],ui.group)+'<h3>卡片字段</h3>'+
+    box(Object.entries(fields).map(([k,t])=>line(t,'',sw('ui:'+k,ui[k],t))).join(''))+note('隐藏字段仅改变显示。若要停止读取数据，请到「账号 → 功能」关闭对应功能。')
+  if(page===3)return heading('通用','所有平台共用的刷新策略。')+box(line('默认刷新间隔','仅面板展开时自动刷新',select('interval','默认刷新间隔',rates,interval))+line('数据过期','距上次成功同步 10 分钟后标为过期。'))+note('每个账号都可以单独设置刷新间隔。原型不启动定时器，也不发送请求。')
+  return heading('同步与诊断','模拟某个账号超时，再单独重试。')+box(active().map(a=>line(names[a.p]+' · '+a.name,`${a.rate||interval} 秒一次 · `+(a.error?'连接超时，保留上次快照':'正常 · '+(a.synced||'09:41')),btn('fault:'+a.id,a.error?'重试':'模拟超时','outline'))).join('')||line('没有正在同步的账号','',btn('nav:1','管理账号','outline')))+note('同步失败的缓存不计入实时汇总。其他账号仍能正常更新。')
+}
+const samples={
+  w:[['东京 · Web',18,56,42,500,64,'$5'],['大阪 · 备份',6,24,18,200,4,'$3']],
+  q:[['香港 · API',38,72,276,800,23,'¥29']],
+  n:[['首尔 · Dev',15,44,39,300,37,'$6']]
+}
+function instances(list){
+  return list.flatMap(a=>samples[a.p].map(([name,cpu,mem,used,total,days,price])=>({a,name,cpu,mem,used,total,days,price}))).sort((x,y)=>Number(!!y.a.error)-Number(!!x.a.error)||x.days-y.days)
+}
+const track=(v,c)=>`<div class="track"><i style="width:${v}%;background:${c}"></i></div>`
+const meter=(t,v,c)=>`<div><span class="spread">${t}<b>${v}%</b></span>${track(v,c)}</div>`
+function card({a,name,cpu,mem,used,total,days,price}){
+  return `<div class="card">
+    <div class="spread"><div class="row grow"><b class="clip">${name}</b><span class="badge">${names[a.p]}</span></div>
+    <button class="state ${a.error?'warning':'good'}" data-a="info:${a.id}:${samples[a.p].findIndex(x=>x[0]===name)}" aria-label="查看${name}详情"><span><i class="dot"></i>${a.error?'缓存':'运行中'}　›</span></button></div>
+    ${a.error?`<div class="warning small">同步超时 · 上次成功 ${a.error}</div>`:''}
+    ${members(a.p).length>1?`<small class="break">${a.name}</small>`:''}
+    ${ui.metrics&&a.metrics?`<div class="meters">${meter('CPU',cpu,'#309acc')}${meter('内存',mem,'#7d78da')}</div>`:''}
+    ${ui.traffic&&a.traffic?`<div class="meterline spread">月流量 <b>${used} / ${total} GB</b></div>${track(100*used/total,'#1db3a9')}`:''}
+    ${ui.expiry||ui.price?`<div class="details spread"><small class="${days<7?'warning':''}">${ui.expiry?days+' 天后到期':''}</small><small>${ui.price?price+' / 月':''}</small></div>`:''}
+  </div>`
+}
+function preview(){
+  const list=active(),ok=list.filter(a=>!a.error),faulty=list.find(a=>a.error)
+  const options=[['all','全部平台']]
+  for(const p of Object.keys(plugins)){
+    const items=list.filter(a=>a.p===p)
+    if(items.length)options.push([p,names[p]])
+    if(items.length>1)items.forEach(a=>options.push([a.id,`　${a.name}`]))
+  }
+  if(!options.some(([v])=>scope==v))scope='all'
+  const shown=list.filter(a=>scope==='all'||scope===a.p||scope==a.id)
+  const live=shown.filter(a=>!a.error),items=instances(shown),good=instances(live)
+  const due=data=>data.filter(x=>x.days<7).length
+  const panel=selected();panelKey=panel.key
+  const data=shown.length===1?[[live.length?good.length:'—','运行中'],[live.length?due(good):'—','待处理'],[live[0]?.balance?'$32':'—','余额']]:[[live.length+'/'+shown.length,'已同步'],[live.length?good.length:'—','运行中'],[live.length?due(good):'—','待处理']]
+  const summary=`<div class="summary">${data.map(([n,t])=>`<div><strong>${n}</strong><small>${t}</small></div>`).join('')}</div>`
+  const content=ui.group?Object.keys(plugins).map(p=>{
+    const subset=items.filter(x=>x.a.p===p)
+    return subset.length?`<div class="group">${names[p]} · ${subset.length} 台</div>`+subset.map(card).join(''):''
+  }).join(''):items.map(card).join('')
+
+  const empty=`<div class="empty">${icon(1)}<p>暂无正在同步的账号</p>${btn('nav:1','连接账号','outline')} ${btn('add','添加插件','primary')}</div>`
+  const target=faulty||list.at(-1)
+  return `<svg class="water" viewBox="0 0 400 400" preserveAspectRatio="none" aria-hidden="true"><path fill="#def4f64d" d="M0 120Q200 20 400 150V400H0Z"/><path fill="#6895b333" d="M0 180Q200 290 400 156V400H0Z"/></svg>
+  <div class="preview-title spread">菜单栏预览${target?btn('fault:'+target.id,faulty?'恢复同步':'模拟故障','outline'):''}</div>
+  <div class="tray row"><span class="row ${list.length&&!ok.length?'dim':''}">${whale}${due(instances(ok))||''}${faulty&&ok.length?'<span style="color:#ffce85">●</span>':''}</span>${icon(8)} ${stamp}</div>
+  <section class="popover"><div class="row">${brand()}${tabBar()}${btn('refresh',icon(7),'','刷新当前范围')}${btn('nav:0',icon(3),'','插件设置')}</div>
+  ${panel!==home?tabBody(panel):!shown.length?empty:summary+`<div class="spread">${select('scope','面板范围',options,scope)}<small>${items.length} 台实例</small></div><div class="cards">${content}</div>`}
+  <div class="footbar spread">${btn('nav:4',faulty?'部分数据为缓存 · 查看原因 ↗':`同步状态 · ${ok.length} 个正常`,faulty?'warning':'muted')}${btn('nav:0','管理插件 ↗','teal')}</div></section>
+  <p class="sub">仅含示例数据 · 设置变化会即时反映在此处</p>`
+}
+function render(){
+  const focus=document.activeElement?.dataset.a
+  $('nav').innerHTML='<div class="navtitle">鲸港设置</div>'+nav.map((t,i)=>(i===2?'<div class="navtitle second">偏好与维护</div>':'')+btn('nav:'+i,icon(i)+t,i===page?'selected':'')).join('')+'<div class="status small">设计草案 0.2<br>macOS · Windows</div>'
+  $('main').innerHTML=pageContent()
+  $('aside').innerHTML=preview()
+  if(focus)$(`[data-a="${focus}"]`)?.focus({preventScroll:true})
+}
+
+
+const dialog=$('dialog')
+function modal(t,body,act,label,danger=false){
+  dialog.innerHTML=`<h2 id="dialogtitle">${t}</h2>${body}<footer>${btn('cancel','取消','outline')}${act?btn(act,label,danger?'danger':'primary'):''}</footer>`
+  dialog.showModal()
+}
+function toast(t){
+  clearTimeout(toastTimer)
+  $('#toast').textContent=t
+  toastTimer=setTimeout(()=>$('#toast').textContent='',2600)
+}
+function openPlugin(p,k=0,account=members(p)[0]?.id){
+  detail=p;page=0;tab=k;id=account
+}
+const escapeText=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
+document.addEventListener('input',e=>{if(e.target.id==='view-title')e.target.setCustomValidity('')})
+document.addEventListener('change',e=>{
+  if(dialog.open)return
+  const v=e.target.value,k=e.target.dataset.s
+  if(k==='account')id=+v
+  if(k==='rate')current().rate=+v
+  if(k==='scope')scope=v
+  if(k==='unit')unit=+v
+  if(k==='interval')interval=+v
+  render()
+  $(`[data-s="${k}"]`)?.focus({preventScroll:true})
+})
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-a]')
+  if(!b)return
+  const [action,k,which]=b.dataset.a.split(':')
+  const a=accounts.find(x=>x.id===+k),v=plugins[k],c=current()
+  const alias=escapeText($('#alias')?.value.trim()||'')
+  if(dialog.open)dialog.close()
+  switch(action){
+    case 'info':{
+      const [name,cpu,mem,used,total,days,price]=samples[a.p][which]
+      const allowed=writes.filter(f=>a[f]).map(f=>features[f])
+      const message=a.error?'当前显示缓存，恢复同步后才能操作。':allowed.length?'可用操作 · '+allowed.join('、')+'。演示不会执行任何操作。':'仅监控 · 没有已授权的管理操作。'
+      return modal(name,'<p class="break">'+names[a.p]+' · '+a.name+'</p>'+box(
+        (a.metrics?line('CPU / 内存','',cpu+'% / '+mem+'%'):'')+
+        (a.traffic?line('月流量','',used+' / '+total+' GB'):'')+
+        line('到期与价格',days+' 天后到期',price+' / 月'))+note(message,!!a.error),'account:'+a.id,'管理账号功能')
+    }
+    case 'cancel':return
+    case 'reset':reset();break
+    case 'preview':return $('aside').scrollIntoView({behavior:'smooth'})
+    case 'nav':page=+k;detail='';break
+    case 'manage':openPlugin(k);break
+    case 'enable':v.on=!v.on;members(k).forEach(x=>x.error=false);break
+    case 'account':openPlugin(a.p,1,a.id);break
+    case 'tab':tab=+k;break
+
+    case 'panel':panelKey=k;break
+    case 'moreTabs':return modal('面板页签',box(availableTabs().map(t=>btn('panel:'+t.key,`<span class="grow break">${t.title}<br><small>${tabSource(t)}</small></span>${t.key===panelKey?'✓':''}`,'choice')).join(''))+btn('nav:2','管理页签','link'),'addTab','添加页签')
+    case 'addTab':return addTabDialog()
+    case 'append':{
+      const t=contributions.find(x=>x.key===k)
+      if(!t||unavailable(t)||ui.tabs.some(x=>x.key===k))return
+      ui.tabs.push({...t,visible:true});panelKey=k;break
+    }
+    case 'newView':return modal('自定义页签',`<label>名称<input id="view-title" maxlength="16" placeholder="例如，近期到期"></label><label>平台　${select('source','平台',[['','全部平台'],...Object.keys(plugins).filter(p=>plugins[p].on).map(p=>[p,names[p]])],'')}</label><label>范围　${select('filter','范围',[['due','7 天内到期'],['all','全部实例']],'due')}</label>`+note('复用已同步的实例，不增加刷新任务。'),'saveView','添加页签')
+    case 'saveView':{
+      const p=$('[data-s="source"]').value,due=$('[data-s="filter"]').value==='due'
+      const title=escapeText($('#view-title').value.trim())||(due?'近期到期':names[p]||'全部实例')
+      if([home,...contributions,...ui.tabs].some(t=>t.title===title)){
+        dialog.showModal();$('#view-title').setCustomValidity('请换一个页签名称');$('#view-title').reportValidity();return
+      }
+      const key='view.'+(++seq)
+      ui.tabs.push({key,p,due,kind:'saved',title,visible:true})
+      if(!unavailable(ui.tabs.at(-1)))panelKey=key
+      break
+    }
+    case 'visible':{
+      const t=ui.tabs.find(x=>x.key===k);t.visible=!t.visible;break
+    }
+    case 'move':{
+      const i=ui.tabs.findIndex(t=>t.key===k)
+      ui.tabs.splice(i+Number(which),0,ui.tabs.splice(i,1)[0]);break
+    }
+    case 'untab':{
+      const t=ui.tabs.find(x=>x.key===k)
+      if(t.kind==='saved')return modal('移除「'+t.title+'」？','<p>删除这个自定义筛选，不会删除实例、账号或插件。</p>','deleteTab:'+k,'移除',true)
+      ui.tabs=ui.tabs.filter(x=>x.key!==k);break
+    }
+    case 'deleteTab':ui.tabs=ui.tabs.filter(x=>x.key!==k);break
+    case 'restore':return modal('恢复默认界面？','<p>恢复默认页签、卡片字段和排列方式。将删除自定义筛选，账号与授权不变。</p>','resetUI','恢复默认')
+    case 'resetUI':ui=defaultUI();panelKey='home';break
+    case 'group':ui.group=+k;break
+
+    case 'ui':ui[k]=!ui[k];break
+    case 'plans':plugins.w.plans=!plugins.w.plans;break
+    case 'pause':a.on=!a.on;a.error=false;break
+    case 'fault':a.error=a.error?false:(a.synced||'09:41');if(!a.error)a.synced=stamp;toast(`${names[a.p]} ${a.error?'模拟超时':'已恢复同步'}`);break
+    case 'refresh':
+      stamp='09:'+((+stamp.slice(3)-39)%20+40)
+      tabAccounts(selected()).forEach(x=>{x.error=false;x.synced=stamp})
+      toast(selected().kind==='catalog'?'已刷新示例套餐':'已刷新当前范围的示例数据');break
+    case 'add':{
+      const available=['n','q'].filter(p=>!plugins[p])
+      return modal('添加插件',`<p>从本地安装 · 第二阶段演示</p>`+
+        (available.length?box(available.map(p=>btn('package:'+p,brand(p)+`<span>${names[p]}.whaleplugin<br><small>示例包 · 只读 · 1.0.0</small></span>`,'choice')).join('')):note('示例包均已安装。可以在插件详情中卸载后重试。'))+
+        '<p>此处模拟选择文件。正式版会检查签名、发布者与兼容性。插件目录计划后续开放。</p>')
+    }
+    case 'package':return modal('安装 '+names[k]+'？',box(line('来源','本地示例 · 演示发布者 · 模拟签名通过')+line('兼容性','鲸港插件接口 v1 · macOS / Windows')+line('申请范围',domains[k]+' · 读取实例、用量、月流量'))+note('安装后可以稍后连接账号。演示包不执行脚本，也不发起网络请求。'),'install:'+k,'模拟安装')
+    case 'install':plugins[k]={on:true};openPlugin(k);toast('已安装示例插件，可添加账号');break
+    case 'bind':return modal('连接 '+names[k],`<label>账号别名<input id="alias" maxlength="24" placeholder="例如，测试环境"></label>`+box(line('目标域名',domains[k])+line('初始授权','读取实例、CPU、内存和月流量'))+note('仅模拟验证。请勿输入密钥或真实账号。新连接默认仅监控。'),'connect:'+k,'模拟验证并连接')
+    case 'connect':openPlugin(k,1,add(k,alias||'示例账号 '+(next+1)));scope='all';panelKey='home';toast('已添加示例账号');break
+    case 'drop':return modal('断开 '+a.name+'？','<p>移除该账号的本机凭据和缓存，保留快捷命令和待核对记录。官网凭据不受影响。</p>','disconnect:'+k,'断开',true)
+    case 'disconnect':accounts=accounts.filter(x=>x!==a);if(detail)openPlugin(detail);break
+    case 'feature':{
+      if(!c[k]&&writes.includes(k))return modal('允许'+features[k]+'？',`<p>独角鲸云 · ${c.name} · ${domains.w}</p>`+note('仅开放该账号的操作入口。执行时仍须核对实例和操作内容。本次演示不会执行操作。',true),'grant:'+k,'允许')
+      const affected=writes.filter(f=>c[f]&&((k==='read'&&!c.read)||(deps[f]===k&&c[k])))
+      if(affected.length)return modal('同时撤销相关授权？',`<p>${affected.map(f=>features[f]).join('、')}。恢复设置后需要逐项重新授权。</p>`,'toggle:'+k,'确认撤销',true)
+    }
+    // A confirmed or dependency-free change follows the same rules.
+    case 'toggle':case 'grant':
+      c[k]=!c[k]
+      for(const f of writes)if(c.read||(deps[f]&&!c[deps[f]]))c[f]=false
+      break
+    case 'update':return modal('更新到 1.1.0？',`<p>${names[k]} · 模拟更新</p>`+note('新增数据域名 stats.'+domains[k]+'。取消后保留 1.0.0。已有账号需要重新授权才能访问新域名。',true),'upgrade:'+k,'模拟更新')
+    case 'upgrade':v.updated=true;toast('已模拟更新，未扩展已有账号授权');break
+    case 'remove':return modal('卸载 '+names[k]+'？',`<p>移除插件、关联页签及 ${members(k).length} 个账号的本机凭据、缓存与设置。待核对记录仍由鲸港保留。</p>`,'uninstall:'+k,'卸载',true)
+    case 'uninstall':ui.tabs=ui.tabs.filter(t=>t.p!==k);accounts=accounts.filter(x=>x.p!==k);delete plugins[k];detail='';page=0;break
+  }
+  render()
+  if(matchMedia('(max-width:772px)').matches&&(action==='nav'||action==='manage'||action==='install'))$('main').scrollIntoView()
+})
+reset()
+render()
+
+</script></body></html>

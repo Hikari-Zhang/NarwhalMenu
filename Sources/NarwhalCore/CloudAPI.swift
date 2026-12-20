@@ -2,24 +2,25 @@ import Foundation
 
 public enum CloudFailure: Error, Equatable, Sendable {
     case authentication, forbidden, rateLimited(Int), network, malformed, incomplete, server(Int), business(Int)
-    case keyFormat, authorizationMissing, keyRejected
+    case keyFormat, authorizationMissing, keyRejected, qqgCredentials
 
     public var requiresCredentials: Bool {
         switch self {
-        case .authentication, .keyFormat, .authorizationMissing, .keyRejected: true
+        case .qqgCredentials, .authentication, .keyFormat, .authorizationMissing, .keyRejected: true
         default: false
         }
     }
 
     public var message: String {
         switch self {
+        case .qqgCredentials: "请核对 QQG 注册邮箱或手机号及 API Token。"
         case .authentication: "平台未通过身份验证，请核对当前 API Key。"
         case .keyFormat: "密钥包含空格、隐藏符号或掩码，请复制完整的 API Key。"
         case .authorizationMissing: "平台提示缺少认证信息，请检查网络代理是否移除了认证头。"
         case .keyRejected: "平台明确拒绝了这把 API Key，请到官网核对当前密钥。"
         case .forbidden: "访问被拒绝，请检查账号权限。"
         case .rateLimited(let n): "平台限流，至少等待 \(n) 秒再刷新。"
-        case .network: "无法连接独角鲸云，请检查网络。"
+        case .network: "无法连接服务商，请检查网络。"
         case .malformed: "数据格式与预期不符，未更新。"
         case .incomplete: "列表不完整，请稍后刷新。"
         case .server(let code): "服务器返回 HTTP \(code)，请稍后再试。"
@@ -28,7 +29,7 @@ public enum CloudFailure: Error, Equatable, Sendable {
     }
 }
 
-private final class BlockRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+final class BlockRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
@@ -59,7 +60,29 @@ public enum VMAction: String, Codable, Sendable {
     public var label: String { self == .renew ? "续费" : "重启" }
 }
 
-public struct CloudAPI: Sendable {
+public typealias CloudAPI = NarwhalPlugin
+
+public struct NarwhalPlugin: ProviderPlugin {
+    public static let pluginID = "cloud.fuckip.narwhal"
+    public static let builtIn: PluginManifest = {
+        let file = "Plugins/narwhal.manifest.json"
+        let url = Bundle.main.resourceURL?.appending(path: file)
+        let source = url.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+            ?? Bundle.module.bundleURL.appending(path: file)
+        guard let data = try? Data(contentsOf: source),
+              let spec = try? JSONDecoder().decode(PluginManifest.self, from: data),
+              spec.id == pluginID, spec.origins["api"] == "https://api.fuckip.me",
+              spec.origins["website"] == "https://dash.fuckip.me" else {
+            preconditionFailure("Missing or invalid built-in Narwhal manifest")
+        }
+        return spec
+    }()
+    public var manifest: PluginManifest { Self.builtIn }
+    public var implemented: Set<String> {
+        ["instances.read", "metrics.read", "traffic.read", "balance.read", "catalog.read",
+         "instance.renew", "instance.restart", "console.connect", "console.send"]
+    }
+
     private static func session(publicPlans: Bool) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
@@ -165,7 +188,7 @@ public struct CloudAPI: Sendable {
         _ = try await request(.action(id, action), key: key)
     }
 
-    public func snapshot(key: String) async throws -> Snapshot {
+    public func snapshot(key: String, includeBalance: Bool = true) async throws -> Snapshot {
         var rows = [Instance](), ids = Set<UUID>(), total: Int?
         var page = 1
         while true {
@@ -180,6 +203,8 @@ public struct CloudAPI: Sendable {
             guard !result.vms.isEmpty, rows.count < result.total else { throw CloudFailure.incomplete }
             page += 1
         }
+        try Task.checkCancellation()
+        guard includeBalance else { return Snapshot(instances: rows, balance: nil) }
         let balance: Decimal?
         do {
             let profile: Profile = try await get(.profile, key: key)
@@ -191,5 +216,33 @@ public struct CloudAPI: Sendable {
         } catch { balance = nil }
         try Task.checkCancellation()
         return Snapshot(instances: rows, balance: balance)
+    }
+}
+
+extension NarwhalPlugin {
+    public func consoleEndpoint(_ vmID: UUID, key: String) throws -> URL {
+        guard !key.isEmpty, key.utf8.allSatisfy({ (33...126).contains($0) }),
+              let encoded = key.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
+              let url = URL(string: "wss://api.fuckip.me/api/v1/vms/\(vmID.uuidString.lowercased())/console?token=\(encoded)&cols=80&rows=24")
+        else { throw CloudFailure.authentication }
+        return url
+    }
+
+    public func normalizeKey(_ input: String) throws -> String {
+        let padding = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{feff}\u{200b}"))
+        var proposed = input.trimmingCharacters(in: padding)
+        guard !proposed.isEmpty else { throw CloudFailure.keyFormat }
+        // Accept a single copied Bearer header, but never forward extra header lines.
+        if let prefix = proposed.prefixMatch(of: #/(?i)(?:authorization:[ \t]*)?bearer[ \t]+/#) {
+            proposed = String(proposed[prefix.range.upperBound...]).trimmingCharacters(in: padding)
+        }
+        if proposed.count >= 2, let first = proposed.first, first == proposed.last, first == "\"" || first == "'" {
+            proposed = String(proposed.dropFirst().dropLast()).trimmingCharacters(in: padding)
+        }
+        guard !proposed.isEmpty, !proposed.contains("***"), !proposed.contains("..."),
+              proposed.utf8.allSatisfy({ (33...126).contains($0) }) else {
+            throw CloudFailure.keyFormat
+        }
+        return proposed
     }
 }

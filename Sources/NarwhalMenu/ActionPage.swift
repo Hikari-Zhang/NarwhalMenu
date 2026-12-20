@@ -143,7 +143,7 @@ struct ActionPage: View {
     }
 
     private var console: some View {
-        Link("打开官网控制台 ↗", destination: URL(string: "https://dash.fuckip.me/")!)
+        Group { if let site = model.website { Link("打开官网控制台 ↗", destination: site) } }
     }
     private func progress(_ message: String) -> some View {
         HStack {

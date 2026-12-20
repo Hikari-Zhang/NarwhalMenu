@@ -63,13 +63,13 @@ struct MarketFilter: Hashable {
     private var task: Task<Void, Never>?
     private var cooldown: Task<Void, Never>?
     private var retryAt = Date.distantPast
-    private let api: CloudAPI
+    private let api: any ProviderPlugin
     private var visible = false
     private var demo = false
 
     private let now: () -> Date
 
-    init(api: CloudAPI, now: @escaping () -> Date = Date.init) {
+    init(api: any ProviderPlugin, now: @escaping () -> Date = Date.init) {
         self.api = api
         self.now = now
     }
@@ -101,6 +101,16 @@ struct MarketFilter: Hashable {
         loading = false
         cooldown?.cancel()
         coolingDown = false
+    }
+
+    func clear() {
+        close()
+        plans = []
+        results = []
+        regions = []
+        fetched = nil
+        error = nil
+        filter = MarketFilter()
     }
 
     func refresh() {

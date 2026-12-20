@@ -1,7 +1,7 @@
 import XCTest
 import SwiftUI
 @testable import NarwhalCore
-@testable import NarwhalMenu
+@testable import WhaleDock
 
 private func reply(_ request: URLRequest, _ body: String, status: Int = 200) -> (Data, URLResponse) {
     (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
@@ -107,7 +107,7 @@ final class APITests: XCTestCase {
     }
 
     @MainActor func testDemoFilterAndSignOut() {
-        let model = Monitor(vault: Vault())
+        let model = Monitor(vault: Vault(), defaults: isolatedDefaults())
         model.demo()
         XCTAssertEqual(model.running, 2)
         XCTAssertEqual(model.issues, 1)
@@ -135,7 +135,7 @@ final class APITests: XCTestCase {
             return reply(req, "", status: 401)
         }
         let vault = Vault()
-        let model = Monitor(vault: vault, api: api, journal: tempLog())
+        let model = Monitor(vault: vault, api: api, defaults: isolatedDefaults(), journal: tempLog())
         func wait() async throws {
             for _ in 0..<200 where model.busy { try await Task.sleep(for: .milliseconds(5)) }
             XCTAssertFalse(model.busy)
@@ -181,7 +181,7 @@ final class RefreshTests: XCTestCase {
         }
         let vault = Vault()
         vault.saved = "test"
-        let name = "NarwhalMenuTests." + UUID().uuidString
+        let name = "WhaleDockTests." + UUID().uuidString
         let defaults = UserDefaults(suiteName: name)!
         addTeardownBlock { UserDefaults().removePersistentDomain(forName: name) }
         let m = Monitor(vault: vault, api: api, defaults: defaults, journal: tempLog())
@@ -427,7 +427,7 @@ final class ActionTests: XCTestCase {
     private func open(_ mock: MockPlatform, log: OperationLog? = nil) async throws -> (Monitor, UUID) {
         let vault = Vault()
         vault.saved = "fake-key"
-        let m = Monitor(vault: vault, api: CloudAPI { try await mock.load($0) }, journal: log ?? tempLog())
+        let m = Monitor(vault: vault, api: CloudAPI { try await mock.load($0) }, defaults: isolatedDefaults(), journal: log ?? tempLog())
         m.restore()
         m.panelOpened()
         try await wait { !m.busy }
@@ -630,7 +630,7 @@ final class ActionTests: XCTestCase {
     }
 
     func testDemoNeverUsesNetwork() async throws {
-        let m = Monitor(vault: Vault(), api: CloudAPI { _ in XCTFail(); throw CloudFailure.network }, journal: tempLog())
+        let m = Monitor(vault: Vault(), api: CloudAPI { _ in XCTFail(); throw CloudFailure.network }, defaults: isolatedDefaults(), journal: tempLog())
         m.demo()
         m.panelOpened()
         let id = try XCTUnwrap(m.all.first?.id)
@@ -651,7 +651,7 @@ final class ActionTests: XCTestCase {
             let mock = MockPlatform()
             let vault = Vault()
             vault.saved = "fake-key"
-            let m = Monitor(vault: vault, api: CloudAPI { try await mock.load($0) }, journal: tempLog(),
+            let m = Monitor(vault: vault, api: CloudAPI { try await mock.load($0) }, defaults: isolatedDefaults(), journal: tempLog(),
                             makeChannel: { _,_ in XCTFail("Changed target"); throw CloudFailure.incomplete })
             m.restore()
             m.panelOpened()
@@ -670,3 +670,5 @@ final class ActionTests: XCTestCase {
         }
     }
 }
+
+func isolatedDefaults() -> UserDefaults { UserDefaults(suiteName: "WhaleDock.Tests." + UUID().uuidString)! }

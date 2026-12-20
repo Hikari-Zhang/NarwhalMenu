@@ -35,14 +35,11 @@ struct Panel: View {
     private var home: some View {
         VStack(spacing: 0) {
             HStack(spacing: 5) {
-                Image(nsImage: Mark.image(33)).help("NarwhalMenu")
+                Image(nsImage: Mark.image(33)).help("WhaleDock（鲸港）")
                 if model.settings {
                     Text("连接与设置").font(.system(size: 16, weight: .bold))
                 } else {
-                    Picker("页签", selection: $model.shopping) {
-                        Text(model.mode == .disconnected ? "连接账号" : "我的 VPS").tag(false)
-                        Text("选购 VPS").tag(true)
-                    }.pickerStyle(.segmented).labelsHidden().frame(width: 166)
+                    PanelTabs(model: model)
                 }
                 if model.mode == .demo {
                     Text("演示").font(.caption.bold()).padding(.horizontal, 7).padding(.vertical, 3)
@@ -51,8 +48,8 @@ struct Panel: View {
                 Spacer()
                 if model.settings {
                     Button("返回") { model.closeSettings() }.disabled(model.busy)
-                } else if model.mode != .disconnected {
-                    if !model.shopping {
+                } else {
+                    if !model.shopping && (model.mode != .disconnected || model.hasOthers) {
                         IconButton(symbol: "magnifyingglass", title: "搜索实例") {
                             model.showSearch.toggle()
                             if !model.showSearch { model.search = "" }
@@ -60,15 +57,23 @@ struct Panel: View {
                         }
                         if model.busy { ProgressView().controlSize(.small).frame(width: 27) }
                         else {
-                            IconButton(symbol: "arrow.clockwise", title: "立即刷新") { model.refresh() }
-                                .disabled(!model.canRefresh).keyboardShortcut("r")
+                            IconButton(symbol: "arrow.clockwise", title: "立即刷新") { model.reloadAll() }
+                                .disabled(!model.canRefresh && !model.hasOthers).keyboardShortcut("r")
                         }
                     }
-                    IconButton(symbol: "gearshape", title: "连接与设置") { model.settings = true }
+                    IconButton(symbol: "gearshape", title: "插件与设置") { model.showPlugins?() }
                 }
             }.padding(.horizontal, 14).padding(.vertical, 10)
-            if model.shopping && !model.settings {
+            if !model.options.enabled && !model.hasOthers {
+                Spacer()
+                Image(systemName: "puzzlepiece.extension").font(.largeTitle).foregroundStyle(.secondary)
+                Text("未启用服务商插件").font(.headline).padding(.vertical, 8)
+                Button("管理插件…") { model.showPlugins?() }.buttonStyle(.borderedProminent)
+                Spacer()
+            } else if model.shopping && !model.settings {
                 MarketPage(market: model.market, demo: model.mode == .demo)
+            } else if model.hasOthers && !model.settings {
+                dashboard
             } else if model.mode == .disconnected || model.settings {
                 ConnectionView(model: model).id(model.draftsID)
             } else if model.needsKey && model.snapshot == nil {
@@ -80,6 +85,10 @@ struct Panel: View {
             HStack(spacing: 7) {
                 if model.shopping && !model.settings && model.mode != .demo {
                     MarketTimestamp(market: model.market)
+                } else if model.hasOthers && !model.settings {
+                    let failed = model.connections.filter { !$0.current }.count + (model.mode == .live && !model.primaryFresh ? 1 : 0)
+                    Text(failed == 0 ? "所有账号已同步" : "\(failed) 个账号未同步")
+                        .foregroundStyle(failed == 0 ? mintInk : Color.orange)
                 } else if model.needsKey || model.failure == .forbidden {
                     Label(model.connectionStatus, systemImage: "lock.trianglebadge.exclamationmark")
                         .foregroundStyle(.orange)
@@ -98,27 +107,37 @@ struct Panel: View {
                     Text(model.connectionStatus)
                 }
                 Spacer()
-                Link(destination: URL(string: "https://dash.fuckip.me/")!) {
-                    HStack(spacing: 3) {
-                        Text("控制台")
-                        Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .medium))
+                if let site = model.website {
+                    Link(destination: site) {
+                        HStack(spacing: 3) {
+                            Text("控制台")
+                            Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .medium))
+                        }
                     }
+                    Divider().frame(height: 12).padding(.leading, 4)
                 }
-                Divider().frame(height: 12).padding(.leading, 4)
-                IconButton(symbol: "power", title: "退出 NarwhalMenu") { NSApp.terminate(nil) }.keyboardShortcut("q")
+                IconButton(symbol: "power", title: "退出 WhaleDock") { NSApp.terminate(nil) }.keyboardShortcut("q")
             }.font(.system(size: 11.5)).foregroundStyle(.secondary).padding(.leading, 18).padding(.trailing, 12).padding(.vertical, 6)
         }
     }
 
     @ViewBuilder var dashboard: some View {
-        if let snapshot = model.snapshot {
+        if model.hasOthers {
+            HStack {
+                stat("运行中", "\(model.aggregateRunning) / \(model.aggregateCount)", tint: mintInk, filter: .online)
+                stat("待处理", String(model.aggregateIssues), tint: .orange, filter: .issues)
+                stat("已同步账号", "\(model.connections.filter(\.current).count + (model.primaryFresh ? 1 : 0)) / \(model.connections.count + (model.mode == .live ? 1 : 0))", tint: .primary, filter: nil)
+            }.padding(.vertical, 6)
+        } else if let snapshot = model.snapshot {
             HStack(spacing: 0) {
                 stat("运行中", "\(model.running) / \(model.all.count)", tint: mintInk, filter: .online)
                 Divider().frame(height: 32)
                 stat("待处理", String(model.issues), tint: model.issues > 0 ? .orange : .primary, filter: .issues)
-                Divider().frame(height: 32)
-                stat("可用余额", usd(snapshot.balance), tint: .primary, filter: nil)
-                    .help(snapshot.balance == nil ? "未能读取余额" : "可用余额（美元）")
+                if model.options.allows("balance.read") {
+                    Divider().frame(height: 32)
+                    stat("可用余额", usd(snapshot.balance), tint: .primary, filter: nil)
+                        .help(snapshot.balance == nil ? "未能读取余额" : "可用余额（美元）")
+                }
             }.padding(.vertical, 6)
         }
         if let notice = model.logError ?? model.actionNotice {
@@ -143,13 +162,13 @@ struct Panel: View {
             }.font(.caption).padding(9).background(.orange.opacity(0.13), in: RoundedRectangle(cornerRadius: 8))
                 .padding(.horizontal, 15).padding(.top, 6)
         }
-        if model.snapshot != nil {
+        if model.snapshot != nil || model.hasOthers {
             HStack {
                 if model.showSearch {
                     TextField("名称、地区、ID 或主机", text: $model.search).focused($find)
                         .textFieldStyle(.roundedBorder).controlSize(.small).onAppear { find = true }
                 } else {
-                    Text("我的 VPS").font(.system(size: 12, weight: .semibold))
+                    Text(model.selectedTab.title).lineLimit(1).font(.system(size: 12, weight: .semibold))
                     Spacer()
                 }
                 Menu {
@@ -164,23 +183,29 @@ struct Panel: View {
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("筛选实例")
             }.foregroundStyle(.secondary).padding(.horizontal, 19).frame(height: 38)
         }
-        if model.snapshot == nil {
+        if model.snapshot == nil && !model.hasOthers {
             Spacer()
             if model.busy { ProgressView("正在同步实例…").controlSize(.small) }
             else { Button("重新加载") { model.refresh() }.disabled(!model.canRefresh) }
             Spacer()
-        } else if model.filtered.isEmpty {
+        } else if model.filtered.isEmpty && !model.hasOthers {
             Spacer()
             Image(systemName: "server.rack").font(.system(size: 30)).foregroundStyle(.tertiary)
             Text(model.all.isEmpty ? "暂无 VPS" : "没有符合条件的实例").foregroundStyle(.secondary).padding(.vertical, 10)
-            if !model.all.isEmpty { Button("显示全部") { model.resetList() } }
+            if !model.all.isEmpty { Button("显示全部") { model.select(.home) } }
             Spacer()
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 10) {
+                        if model.showsPrimary && model.hasOthers && model.mode == .live {
+                            Text(model.manifest.displayName + " · 主账号").font(.caption).foregroundStyle(.secondary)
+                        }
                         ForEach(model.filtered) { vm in
                             ServerCard(model: model, vm: vm).id(vm.id)
+                        }
+                        ForEach(model.shownConnections) { account in
+                            AccountRows(model: model, account: account)
                         }
                     }.padding(.horizontal, 14).padding(.top, 1).padding(.bottom, 12)
                 }.onChange(of: model.expanded) { _, new in
@@ -216,9 +241,9 @@ struct ConnectionView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
-                if !first && !recovery {
+                if (!first || model.hasOthers) && !recovery {
                     RefreshPreference(model: model)
-                    Picker("月流量换算", selection: $scale) {
+                    Picker("独角鲸云月流量换算", selection: $scale) {
                         ForEach(TrafficScale.allCases) { item in Text(item.rawValue).tag(item) }
                     }.disabled(model.mode == .demo)
                     Divider()
@@ -234,51 +259,56 @@ struct ConnectionView: View {
                 } else if first {
                     VStack(spacing: 8) {
                         Image(nsImage: Mark.image(76))
-                        Text("连接独角鲸云").font(.system(size: 21, weight: .bold))
+                        Text("连接" + model.manifest.displayName).font(.system(size: 21, weight: .bold))
                         Text("在菜单栏查看所有 VPS 的状态和用量。").foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity).padding(.bottom, 3)
                 }
-                Button {
-                    draft = ""
-                    model.openBrowser?()
-                } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "safari")
-                        Text(recovery ? "打开官网查看账号设置" : "打开浏览器，使用 Google 等方式登录")
-                        Image(systemName: "arrow.up.right").font(.caption)
-                    }.frame(maxWidth: .infinity, minHeight: 27)
-                }.controlSize(.large)
+                if model.mode != .demo {
+                    Button {
+                        draft = ""
+                        model.openBrowser?()
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: "safari")
+                            Text(recovery ? "打开官网查看账号设置" : "打开浏览器，使用 Google 等方式登录")
+                            Image(systemName: "arrow.up.right").font(.caption)
+                        }.frame(maxWidth: .infinity, minHeight: 27)
+                    }.controlSize(.large)
 
-                Text(recovery ? "从官网「账号设置」复制完整密钥。验证成功前，钥匙串中原有的密钥会保留。" :
-                        "首次连接需粘贴官网「账号设置」中的 API 密钥。已有密钥可直接使用，重新生成会使旧密钥失效。")
-                    .font(.system(size: 12)).foregroundStyle(.secondary).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
-                VStack(alignment: .leading, spacing: 9) {
-                    SecureField(model.mode == .live && !model.needsKey ? "输入新 API Key 以更换账号" : "粘贴完整 API Key", text: $draft)
-                        .textFieldStyle(.roundedBorder).controlSize(.large).disabled(model.busy).onSubmit { submit() }
-                    if let error = model.connectionError {
-                        Text(error).foregroundStyle(.red).font(.caption).fixedSize(horizontal: false, vertical: true)
+                    Text(recovery ? "从官网「账号设置」复制完整密钥。验证成功前，钥匙串中原有的密钥会保留。" :
+                            "首次连接需粘贴官网「账号设置」中的 API 密钥。已有密钥可直接使用，重新生成会使旧密钥失效。")
+                        .font(.system(size: 12)).foregroundStyle(.secondary).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 9) {
+                        SecureField(model.mode == .live && !model.needsKey ? "输入新 API Key 以更换账号" : "粘贴完整 API Key", text: $draft)
+                            .textFieldStyle(.roundedBorder).controlSize(.large).disabled(model.busy).onSubmit { submit() }
+                        if let error = model.connectionError {
+                            Text(error).foregroundStyle(.red).font(.caption).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Button(action: submit) {
+                            HStack {
+                                if model.busy { ProgressView().controlSize(.small) }
+                                Text(model.busy ? "正在验证…" : "验证并连接").fontWeight(.semibold)
+                            }.frame(maxWidth: .infinity, minHeight: 28)
+                        }.controlSize(.large).buttonStyle(.borderedProminent)
+                            .disabled(model.busy || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        Label("验证通过后，密钥只保存在本机钥匙串。", systemImage: "lock")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
-                    Button(action: submit) {
-                        HStack {
-                            if model.busy { ProgressView().controlSize(.small) }
-                            Text(model.busy ? "正在验证…" : "验证并连接").fontWeight(.semibold)
-                        }.frame(maxWidth: .infinity, minHeight: 28)
-                    }.controlSize(.large).buttonStyle(.borderedProminent)
-                        .disabled(model.busy || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    Label("验证通过后，密钥只保存在本机钥匙串。", systemImage: "lock")
-                        .font(.caption).foregroundStyle(.secondary)
                 }
                 if recovery {
                     Button("重试已保存的密钥") { draft = ""; model.refresh() }
                         .buttonStyle(.link).frame(maxWidth: .infinity).disabled(!model.canRefresh)
                 } else if first {
+                    if !model.hasOthers && model.accounts.available(QQGPlugin.pluginID) {
+                        Button("连接 QQG.NET…") { model.showQQG?() }.buttonStyle(.link).frame(maxWidth: .infinity)
+                    }
                     Button("先用示例数据体验") { model.demo() }.buttonStyle(.link)
                         .frame(maxWidth: .infinity).disabled(model.busy).padding(.top, 5)
                 } else if model.mode == .live {
                     Divider()
                     Button("断开账号并移除本机密钥", role: .destructive) { confirm = true }
                         .disabled(model.busy)
-                        .alert("断开独角鲸云？", isPresented: $confirm) {
+                        .alert("断开" + model.manifest.displayName + "？", isPresented: $confirm) {
                             Button("取消", role: .cancel) {}
                             Button("断开", role: .destructive) { model.disconnect() }
                         } message: { Text("清除本机密钥和监控缓存，保留待核对操作记录。官网密钥仍然有效。") }
@@ -294,7 +324,7 @@ struct ConnectionView: View {
     }
 }
 
-private struct RefreshPreference: View {
+struct RefreshPreference: View {
     @ObservedObject var model: Monitor
     @State private var editing = false
     @State private var input = ""

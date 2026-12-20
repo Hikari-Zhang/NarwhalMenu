@@ -1,5 +1,5 @@
 <Window x:ClassModifier="internal" x:Class="Narwhal.PanelWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="NarwhalMenu" WindowStyle="None"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="WhaleDock" WindowStyle="None"
  ResizeMode="NoResize" Width="398" Height="550" Topmost="True" ShowInTaskbar="False"
  UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" FontFamily="Segoe UI, Microsoft YaHei UI"
  FontSize="13" Background="{DynamicResource Backdrop}" Foreground="{DynamicResource Ink}">
@@ -9,16 +9,17 @@
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
     <Button x:Name="SearchButton" Content="&#xe721;" ToolTip="搜索实例" Style="{StaticResource Icon}" Click="SearchClick"/>
     <Button x:Name="Reload" Content="&#xe72c;" ToolTip="刷新 (Ctrl+R)" Style="{StaticResource Icon}" Click="RefreshClick"/>
-    <Button x:Name="Gear" Content="&#xe713;" ToolTip="连接与设置" Style="{StaticResource Icon}" Click="SettingsClick"/>
+    <Button x:Name="Gear" Content="&#xe713;" ToolTip="插件与设置" Style="{StaticResource Icon}" Click="PluginsClick"/>
     <Button x:Name="Back" Content="返回" Click="HomeClick"/>
    </StackPanel>
    <StackPanel Orientation="Horizontal">
     <Border x:Name="Tabs" CornerRadius="8" Padding="2" Background="{DynamicResource Field}">
      <StackPanel Orientation="Horizontal">
       <Button x:Name="Mine" Width="78" Padding="0" Click="HomeClick"/>
-      <Button x:Name="MarketTab" Width="78" Padding="0" Content="选购 VPS" Click="MarketClick"/>
+      <Button x:Name="ExtraTab" Width="78" Padding="0" Click="ExtraClick"/>
      </StackPanel>
     </Border>
+    <Button x:Name="MoreTabs" Content="•••" Padding="4,0" ToolTip="所有页签与设置" Style="{StaticResource Flat}" Click="MoreClick"/>
     <TextBlock x:Name="SettingsTitle" Text="连接与设置" Style="{StaticResource Title}"/>
     <Border x:Name="DemoBadge" Background="#22FF9300" CornerRadius="9" Padding="7,2" VerticalAlignment="Center" Margin="7,0,0,0">
      <TextBlock Foreground="{DynamicResource Orange}" FontSize="12" Text="演示" FontWeight="SemiBold"/>
@@ -28,9 +29,9 @@
   <Border x:Name="Footer" BorderBrush="{DynamicResource Rule}" BorderThickness="0,1,0,0" DockPanel.Dock="Bottom" Padding="17,5,10,5">
    <DockPanel>
     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-     <Button Content="控制台 ↗" Style="{StaticResource Flat}" FontSize="12" Click="BrowseClick"/>
+     <Button x:Name="Site" Content="控制台 ↗" Style="{StaticResource Flat}" FontSize="12" Click="BrowseClick"/>
      <Border Background="{DynamicResource Rule}" Width="1" Height="13" Margin="4,0"/>
-     <Button Content="&#xe7e8;" Style="{StaticResource Icon}" ToolTip="退出 NarwhalMenu" Click="QuitClick"/>
+     <Button Content="&#xe7e8;" Style="{StaticResource Icon}" ToolTip="退出 WhaleDock" Click="QuitClick"/>
     </StackPanel>
     <Button x:Name="LeaveDemo" Style="{StaticResource Link}" HorizontalAlignment="Left" Content="退出演示" Click="DisconnectClick"/>
     <TextBlock x:Name="Stamp" Style="{StaticResource Muted}"/>

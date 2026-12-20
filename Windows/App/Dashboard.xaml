@@ -10,9 +10,9 @@
   <StackPanel><TextBlock x:Name="Issues" TextAlignment="Center" FontWeight="Bold" FontSize="21" Foreground="{DynamicResource Orange}"/>
    <TextBlock Style="{StaticResource Muted}" TextAlignment="Center" Text="待处理"/></StackPanel>
  </Button>
-<Button Style="{StaticResource Flat}" Click="StatClick" Tag="0">
+<Button Style="{StaticResource Flat}" x:Name="BalanceStat" Click="StatClick" Tag="0">
   <StackPanel><TextBlock x:Name="Balance" TextAlignment="Center" FontWeight="Bold" FontSize="21" Foreground="{DynamicResource Ink}"/>
-   <TextBlock Style="{StaticResource Muted}" TextAlignment="Center" Text="可用余额"/></StackPanel>
+   <TextBlock Style="{StaticResource Muted}" TextAlignment="Center" x:Name="BalanceLabel" Text="可用余额"/></StackPanel>
  </Button>
  </UniformGrid>
  <DockPanel x:Name="Notice" DockPanel.Dock="Top" Margin="4,0,0,6">
@@ -50,7 +50,8 @@
           </Border>
           <TextBlock Text="{Binding Vm.Name}" ToolTip="{Binding Vm.Name}" FontWeight="SemiBold" FontSize="15"/>
          </DockPanel>
-         <UniformGrid Columns="2" Margin="0,11,0,10">
+         <TextBlock Style="{StaticResource Muted}" Text="{Binding SourceName}" Visibility="{Binding SourceVisible}" Margin="0,3"/>
+         <UniformGrid Visibility="{Binding Metrics}" Columns="2" Margin="0,11,0,10">
           <StackPanel Margin="0,0,9,0">
  <DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding CpuText}" FontWeight="SemiBold"/><TextBlock Style="{StaticResource Muted}" Text="CPU"/></DockPanel>
  <ProgressBar Foreground="#138CFF" Value="{Binding CpuValue,Mode=OneWay}"/>
@@ -60,25 +61,27 @@
  <ProgressBar Foreground="#755AFE" Value="{Binding RamValue,Mode=OneWay}"/>
 </StackPanel>
          </UniformGrid>
-         <StackPanel Margin="0">
+         <TextBlock Visibility="{Binding NoticeVisible}" Text="{Binding SampleNotice}" Foreground="{DynamicResource Orange}" Margin="0,0,0,7" FontSize="12"/>
+         <StackPanel Visibility="{Binding Usage}" Margin="0">
  <DockPanel><TextBlock DockPanel.Dock="Right" Text="{Binding TrafficText}" FontWeight="SemiBold"/><TextBlock Style="{StaticResource Muted}" Text="月流量"/></DockPanel>
  <ProgressBar Foreground="#08BAC1" Value="{Binding TrafficValue,Mode=OneWay}"/>
 </StackPanel>
          <DockPanel Margin="0,10,0,0">
           <TextBlock DockPanel.Dock="Right" Text="⟳" ToolTip="已开启自动续费" Foreground="{DynamicResource Green}" Margin="6,0,0,0" Visibility="{Binding Auto}"/>
-          <TextBlock DockPanel.Dock="Right" Text="{Binding Price}" Style="{StaticResource Muted}"/>
-          <TextBlock Text="{Binding Expiry}" Foreground="{Binding ExpiryColor}" FontSize="12"/>
+          <TextBlock Visibility="{Binding ShowPrice}" DockPanel.Dock="Right" Text="{Binding Price}" Style="{StaticResource Muted}"/>
+          <TextBlock Visibility="{Binding ShowExpiry}" Text="{Binding Expiry}" Foreground="{Binding ExpiryColor}" FontSize="12"/>
          </DockPanel>
         </StackPanel>
        </Button>
        <StackPanel Margin="13,0,13,12" Visibility="{Binding Open}">
         <UniformGrid Columns="2" Margin="0,1,0,8">
          <Button Content="详情" Foreground="{DynamicResource Accent}" FontWeight="SemiBold"/>
-         <Button Content="命令" Style="{StaticResource Flat}" Click="Commands" IsEnabled="{Binding ConsoleEnabled}"/>
+         <Button Visibility="{Binding QQGLink}" Content="QQG 控制台 ↗" Style="{StaticResource Flat}" Click="QQGClick"/>
+         <Button Visibility="{Binding ShowConsole}" Content="命令" Style="{StaticResource Flat}" Click="Commands" IsEnabled="{Binding ConsoleEnabled}"/>
         </UniformGrid>
         <UniformGrid Columns="2" Visibility="{Binding Normal}" Margin="0,0,0,8">
-         <Button Content="续费…" Click="Renew" IsEnabled="{Binding RenewEnabled}" Margin="0,0,4,0"/>
-         <Button Content="重启…" Click="Restart" IsEnabled="{Binding RestartEnabled}" Margin="4,0,0,0"/>
+         <Button Visibility="{Binding ShowRenew}" Content="续费…" Click="Renew" IsEnabled="{Binding RenewEnabled}" Margin="0,0,4,0"/>
+         <Button Visibility="{Binding ShowRestart}" Content="重启…" Click="Restart" IsEnabled="{Binding RestartEnabled}" Margin="4,0,0,0"/>
         </UniformGrid>
         <Button Content="{Binding Resolve}" Click="Resolve" Visibility="{Binding Waiting}" Margin="0,0,0,6"/>
         <ItemsControl ItemsSource="{Binding Details}">

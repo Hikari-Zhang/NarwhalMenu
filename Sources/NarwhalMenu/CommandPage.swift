@@ -78,7 +78,7 @@ struct CommandPage: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 QuickCommandBar(commands: session.shortcuts,
-                                enabled: session.state == .ready && model.canUseConsole(vm)) { command in
+                                enabled: session.allowSend && session.state == .ready && model.canUseConsole(vm)) { command in
                     guard model.console === session, model.canUseConsole(vm) else { return }
                     editing = false
                     session.preview(command)
@@ -94,14 +94,15 @@ struct CommandPage: View {
                         .onSubmit { preview() }
                     Button("发送…") { preview() }.disabled(!session.canReview || !model.canUseConsole(vm))
                         .buttonStyle(.borderedProminent)
-                }.controlSize(.large)
+                }.controlSize(.large).disabled(!session.allowSend)
+                if !session.allowSend { Text("未授权发送命令。").font(.caption) }
                 if let problem = session.problem {
                     Text(problem).font(.caption).foregroundStyle(.red)
                 }
                 HStack {
                     Text("离开会断开连接并清空草稿和输出。").foregroundStyle(.secondary)
                     Spacer()
-                    Link("官网控制台 ↗", destination: URL(string: "https://dash.fuckip.me/")!)
+                    if let site = model.website { Link("官网控制台 ↗", destination: site) }
                 }.font(.caption)
             }
         }.padding(17)

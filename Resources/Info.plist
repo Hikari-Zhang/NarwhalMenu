@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleName</key><string>NarwhalMenu</string>
-<key>CFBundleExecutable</key><string>NarwhalMenu</string>
+<key>CFBundleDisplayName</key><string>WhaleDock</string>
+<key>CFBundleName</key><string>WhaleDock</string>
+<key>CFBundleExecutable</key><string>WhaleDock</string>
+<!-- Preserve the original preferences domain across the WhaleDock rename. -->
 <key>CFBundleIdentifier</key><string>local.narwhalmenu.app</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>

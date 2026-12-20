@@ -33,7 +33,7 @@ public class UiTests
         var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
-        app.Resources = new ResourceDictionary { Source = new Uri("/NarwhalMenu;component/Styles.xaml", UriKind.Relative) };
+        app.Resources = new ResourceDictionary { Source = new Uri("/WhaleDock;component/Styles.xaml", UriKind.Relative) };
         Display.Theme(app.Resources, false);
         bool offline = false;
         var handler = new FakeHandler(req =>
@@ -45,8 +45,8 @@ public class UiTests
             return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
             { Content = new StringContent("{\"code\":0,\"data\":" + body + "}") };
         });
-        var vault = new Credentials("NarwhalMenu-Test/" + Guid.NewGuid());
-        var panel = new PanelWindow(new CloudApi(handler), root, vault)
+        var vault = new Credentials("WhaleDock-Test/" + Guid.NewGuid());
+        var panel = new PanelWindow(new CloudApi(handler), root, vault, new QQGPlugin())
         {
             ShowActivated = false,
             Topmost = false,
@@ -77,6 +77,17 @@ public class UiTests
             Display.Theme(app.Resources, false);
             panel.Render();
             Render("start");
+            var qqgSettings = new PluginWindow(panel);
+            qqgSettings.ManageProvider(panel.Registry[QQGPlugin.PluginId].Manifest);
+            Assert.Equal(Visibility.Visible, qqgSettings.QQGFields.Visibility);
+            Assert.Equal("API Token", qqgSettings.KeyTitle.Text);
+            qqgSettings.Username.Text = "user@example.test";
+            qqgSettings.KeyInput.Password = "example-secret";
+            qqgSettings.ManageProvider(panel.Manifest);
+            Assert.Equal(Visibility.Collapsed, qqgSettings.QQGFields.Visibility);
+            Assert.Empty(qqgSettings.Username.Text);
+            Assert.Empty(qqgSettings.KeyInput.Password);
+            qqgSettings.Close();
             Click(((ConnectView)panel.Page.Content).Try);
             Render("home");
             var list = Assert.IsType<Dashboard>(panel.Page.Content);
@@ -154,11 +165,15 @@ public class UiTests
             Render("mock");
             Assert.Equal("simulated-only", vault.Read());
             Assert.True(panel.Live);
-            Assert.Equal(2, handler.Count);
+            Assert.Equal(1, handler.Count);
+            Assert.Null(panel.Data!.Balance);
+            Assert.False(panel.Options.Allows(Operation.Renew));
+            panel.Configure(o => o.Set(panel.Manifest, "balance.read", true));
+            Assert.Equal(3, handler.Count);
             Assert.Equal(9.99m, panel.Data!.Balance);
             panel.Hide();
             panel.Show();
-            Assert.Equal(2, handler.Count);
+            Assert.Equal(3, handler.Count);
             var previous = panel.Data;
             offline = true;
             panel.RefreshActive();
@@ -172,6 +187,16 @@ public class UiTests
             offline = false;
             panel.RefreshActive();
             Assert.True(panel.Healthy);
+            panel.Configure(o => o.Enabled = false);
+            Assert.False(panel.Live);
+            Assert.Null(panel.Data);
+            Assert.Equal("simulated-only", vault.Read());
+            var count = handler.Count;
+            panel.Shop();
+            panel.RefreshActive();
+            Assert.Equal(count, handler.Count);
+            panel.Configure(o => o.Enabled = true);
+            Assert.True(panel.Live);
             panel.Disconnect();
             Assert.Null(vault.Read());
         }
@@ -182,15 +207,5 @@ public class UiTests
             panel.Close();
             app.Shutdown();
         }
-    }
-}
-
-internal sealed class FakeHandler(Func<HttpRequestMessage, HttpResponseMessage> run) : HttpMessageHandler
-{
-    public int Count;
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken token)
-    {
-        Count++;
-        return Task.FromResult(run(req));
     }
 }

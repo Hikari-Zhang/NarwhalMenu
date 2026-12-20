@@ -36,15 +36,10 @@ private final class Upgrade: NSObject, URLSessionWebSocketDelegate, Sendable {
     private let upgrade = Upgrade()
 
     static func endpoint(vmID: UUID, key: String) throws -> URL {
-        guard !key.isEmpty, key.utf8.allSatisfy({ (33...126).contains($0) }),
-              let encoded = key.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
-              let url = URL(string: "wss://api.fuckip.me/api/v1/vms/\(vmID.uuidString.lowercased())/console?token=\(encoded)&cols=80&rows=24")
-        else { throw CloudFailure.authentication }
-        return url
+        try NarwhalPlugin().consoleEndpoint(vmID, key: key)
     }
 
-    init(vmID: UUID, key: String) throws {
-        let url = try Self.endpoint(vmID: vmID, key: key)
+    init(url: URL) {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.urlCredentialStorage = nil

@@ -43,7 +43,7 @@ public sealed class ConsoleChannel : IDisposable
     readonly ClientWebSocket socket = new();
     readonly HttpMessageInvoker transport = new(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
     public static Uri Endpoint(Guid id, string key) =>
-        new($"wss://api.fuckip.me/api/v1/vms/{id}/console?token={Uri.EscapeDataString(CloudApi.Normalize(key))}&cols=80&rows=24");
+        new($"wss://api.fuckip.me/api/v1/vms/{id}/console?token={Uri.EscapeDataString(NarwhalPlugin.Normalize(key))}&cols=80&rows=24");
 
     public async Task Connect(Guid id, string key, CancellationToken ct)
     {

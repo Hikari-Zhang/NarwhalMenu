@@ -12,6 +12,7 @@ import NarwhalCore
 
     let target: Instance
     let demo: Bool
+    let allowSend: Bool
     let shortcuts: QuickCommands
     @Published private(set) var state: State = .idle
     @Published private(set) var output = ""
@@ -27,7 +28,8 @@ import NarwhalCore
     private var generation = UUID()
     private var ended = false
 
-    init(target: Instance, demo: Bool, defaults: UserDefaults = .standard, prepare: @escaping () async throws -> ConsoleChannel) {
+    init(target: Instance, demo: Bool, defaults: UserDefaults = .standard, allowSend: Bool = true, prepare: @escaping () async throws -> ConsoleChannel) {
+        self.allowSend = allowSend
         self.target = target
         self.demo = demo
         shortcuts = QuickCommands(vm: target, demo: demo, defaults: defaults)
@@ -48,7 +50,7 @@ import NarwhalCore
     }
 
     var canReview: Bool {
-        state == .ready && review == nil && problem == nil && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        allowSend && state == .ready && review == nil && problem == nil && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     func connect() {
@@ -103,7 +105,7 @@ import NarwhalCore
     }
 
     func preview(_ shortcut: QuickCommand) {
-        guard state == .ready, review == nil, !ended,
+        guard allowSend, state == .ready, review == nil, !ended,
               shortcuts.items.contains(shortcut), shortcuts.problem(shortcut) == nil else { return }
         review = Review(line: shortcut.line, shortcut: shortcut)
     }
@@ -111,7 +113,7 @@ import NarwhalCore
     func cancelPreview() { review = nil }
 
     func confirm(_ id: UUID) {
-        guard let item = review, item.id == id, state == .ready, !ended else { return }
+        guard allowSend, let item = review, item.id == id, state == .ready, !ended else { return }
         if let shortcut = item.shortcut {
             guard shortcuts.items.contains(shortcut), shortcuts.problem(shortcut) == nil else {
                 cancelPreview()

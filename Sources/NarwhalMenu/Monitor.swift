@@ -11,11 +11,94 @@ import NarwhalCore
     @Published private(set) var connectionError: String?
     @Published private(set) var now = Date()
     let market: Market
-    @Published var shopping = false { didSet { updateMarket() } }
+    let accounts: ReadAccounts
+    var connections: [ReadConnection] { mode == .demo ? [] : accounts.active }
+    var hasOthers: Bool { !connections.isEmpty }
+    @Published private(set) var options: PluginOptions
+    @Published private(set) var selectedTab = PanelTab.home
+    var showPlugins: (() -> Void)?
+    var showQQG: (() -> Void)?
+    @Published var addingQQG = false
+    var manifest: PluginManifest { api.manifest }
+    var tabs: [PanelTab] {
+        var connected = Set(connections.map(\.account.provider))
+        if mode != .disconnected { connected.insert(manifest.id) }
+        return options.visible(manifest, connected: connected)
+    }
+    func label(_ tab: PanelTab) -> String {
+        guard let id = tab.owner, let source = accounts.registry[id]?.manifest.displayName else { return tab.title }
+        return tab.title + " · " + source
+    }
+    var showsPrimary: Bool { selectedTab.owner == nil || selectedTab.owner == manifest.id }
+    var shownConnections: [ReadConnection] {
+        connections.filter { selectedTab.owner == nil || selectedTab.owner == $0.account.provider }
+    }
+    var website: URL? {
+        if !shopping && (selectedTab.owner == QQGPlugin.pluginID ||
+                         (mode == .disconnected && !connections.isEmpty && connections.allSatisfy { $0.account.provider == QQGPlugin.pluginID })) {
+            return QQGPlugin.builtIn.origins["website"].flatMap(URL.init(string:))
+        }
+        return options.enabled ? manifest.origins["website"].flatMap(URL.init(string:)) : nil
+    }
+    var shopping: Bool {
+        get { selectedTab.catalog }
+        set { select(newValue ? tabs.first(where: { $0.catalog }) ?? .home : .home) }
+    }
+    func select(_ tab: PanelTab) {
+        guard operation == nil, let next = tabs.first(where: { $0.id == tab.id }) else { return }
+        selectedTab = next
+        resetList()
+        updateMarket()
+    }
+
+    private var preferenceKey: String { "plugins.v1." + manifest.id }
+    func configure(_ change: (inout PluginOptions) -> Void) {
+        guard operation?.phase != .sending else { return }
+        var next = options
+        change(&next)
+        next.normalize(manifest, providers: accounts.registry.manifests)
+        guard next != options, let bytes = try? JSONEncoder().encode(next) else { return }
+        let previous = options
+        defaults.set(bytes, forKey: preferenceKey)
+        options = next
+        accounts.enabled = next.enabled
+        accounts.disabledProviders = next.disabledProviders ?? []
+        if !next.allows("catalog.read") { market.clear() }
+        if !next.enabled || next.grants != previous.grants {
+            active?.cancel()
+            active = nil
+            busy = false
+            connecting = false
+            closeConsole()
+            cancelOperation()
+            snapshot = snapshot?.limited(to: next)
+            if !next.enabled {
+                snapshot = nil
+                failure = nil
+                failedAt = nil
+                blocked = false
+                actionNotice = nil
+                connectionError = nil
+                key = nil
+                mode = .disconnected
+                closeSettings()
+                resetList()
+            } else {
+                needsSync = true
+                if mode == .demo { refresh() }
+            }
+        }
+        if !previous.enabled && next.enabled { restore() }
+        if !tabs.contains(where: { $0.id == selectedTab.id }) { select(.home) }
+        updateAccounts()
+        updateMarket()
+        tick()
+    }
+    func allows(_ action: VMAction) -> Bool { options.allows("instance." + action.rawValue) }
     @Published var settings = false { didSet { updateMarket() } }
 
     private func updateMarket() {
-        if isVisible && shopping && !settings {
+        if isVisible && shopping && !settings && options.allows("catalog.read") {
             market.open(demo: mode == .demo)
         } else {
             market.close()
@@ -39,7 +122,7 @@ import NarwhalCore
     private var operationTask: Task<Void, Never>?
     private var needsSync = false
     private let vault: SecretStore
-    private let api: CloudAPI
+    private let api: any ProviderPlugin
     private var key: String?
     private var active: Task<Void, Never>?
     static let intervals = [5, 10, 15, 30, 60, 120, 300, 600]
@@ -56,17 +139,44 @@ import NarwhalCore
     var openBrowser: (() -> Void)?
     var onChange: (() -> Void)?
 
-    init(vault: SecretStore = Keychain(), api: CloudAPI = CloudAPI(), defaults: UserDefaults = .standard,
+    init(vault: SecretStore = Keychain(), api: any ProviderPlugin = NarwhalPlugin(),
+         additional: [any ProviderPlugin] = [QQGPlugin()], defaults: UserDefaults = .standard,
          journal: OperationLog = OperationLog(),
-         makeChannel: @escaping @MainActor (UUID, String) throws -> ConsoleChannel = { try ConsoleSocket(vmID: $0, key: $1) }) {
-        self.makeChannel = makeChannel
+         makeChannel: (@MainActor (UUID, String) throws -> ConsoleChannel)? = nil) {
+        self.makeChannel = makeChannel ?? { ConsoleSocket(url: try api.consoleEndpoint($0, key: $1)) }
         self.journal = journal
         self.defaults = defaults
         let saved = defaults.integer(forKey: Self.intervalKey)
         interval = Self.allowedSeconds.contains(saved) ? saved : 30
         self.vault = vault
-        self.api = api
-        self.market = Market(api: api)
+        var registry = PluginRegistry()
+        do {
+            try registry.register(api)
+            for other in additional { try registry.register(other) }
+        }
+        catch { preconditionFailure("Invalid built-in provider") }
+        let provider = registry[api.manifest.id]!
+        self.api = provider
+        self.market = Market(api: provider)
+        let data = defaults.data(forKey: "plugins.v1." + provider.manifest.id)
+        let decoded = data.flatMap { try? JSONDecoder().decode(PluginOptions.self, from: $0) }
+        var savedOptions = decoded ?? PluginOptions(provider.manifest, legacy: data == nil)
+        if data != nil && decoded == nil {
+            savedOptions.enabled = false
+            connectionError = "插件配置无效，已暂停插件。"
+        }
+        savedOptions.normalize(provider.manifest, providers: registry.manifests)
+        self.options = savedOptions
+        accounts = ReadAccounts(registry: registry, primary: provider.manifest.id, defaults: defaults)
+        accounts.enabled = savedOptions.enabled
+        accounts.disabledProviders = savedOptions.disabledProviders ?? []
+        accounts.changed = { [weak self] in
+            if let self, !self.tabs.contains(where: { $0.id == self.selectedTab.id }) { self.select(.home) }
+            self?.now = Date()
+            self?.objectWillChange.send()
+            self?.onChange?()
+        }
+        accounts.isPrimaryKey = { [weak self] in self?.key == $0 }
     }
 
     enum Filter: String, CaseIterable, Identifiable {
@@ -74,6 +184,11 @@ import NarwhalCore
         var id: String { rawValue }
     }
     var all: [Instance] { snapshot?.instances ?? [] }
+    var healthyOthers: [Instance] { connections.filter { $0.current }.flatMap { $0.snapshot?.instances ?? [] } }
+    var primaryFresh: Bool { snapshot != nil && failure == nil && !stale }
+    var aggregateCount: Int { (primaryFresh ? all.count : 0) + healthyOthers.count }
+    var aggregateIssues: Int { (primaryFresh ? issues : 0) + healthyOthers.filter { $0.priority(now) < 3 }.count }
+    var aggregateRunning: Int { (primaryFresh ? running : 0) + healthyOthers.filter { $0.power == .running }.count }
     var running: Int { all.filter { $0.power == .running }.count }
     var issues: Int { all.filter { hasIssue($0) }.count }
     var stale: Bool { snapshot.map { now.timeIntervalSince($0.fetched) >= 600 } ?? false }
@@ -84,16 +199,18 @@ import NarwhalCore
         if failure == .forbidden { return "访问受限" }
         if failure != nil { return "同步失败" }
         if mode == .live { return snapshot == nil ? "待验证" : "已连接" }
+        if mode == .demo { return "演示模式" }
         return "未连接"
     }
 
-    var canRefresh: Bool { operation == nil && !busy && (mode == .demo || (mode == .live && now >= retryAfter)) }
-    var filtered: [Instance] {
-        all.filter { vm in
-            guard vm.matches(search) else { return false }
+    var canRefresh: Bool { options.allows("instances.read") && operation == nil && !busy && (mode == .demo || (mode == .live && now >= retryAfter)) }
+    var filtered: [Instance] { showsPrimary ? filteredRows(all) : [] }
+    func filteredRows(_ rows: [Instance], secondary: Bool = false) -> [Instance] {
+        rows.filter { vm in
+            guard selectedTab.matches(vm, now: now), vm.matches(search) else { return false }
             switch filter {
             case .all: return true
-            case .issues: return hasIssue(vm)
+            case .issues: return secondary ? vm.priority(now) < 3 : hasIssue(vm)
             case .online: return vm.power == .running
             case .offline: return vm.power == .stopped
             case .unknown: return vm.power == .unknown
@@ -108,7 +225,7 @@ import NarwhalCore
     }
 
     func restore() {
-        guard mode == .disconnected else { return }
+        guard options.enabled, mode == .disconnected else { return }
         do {
             if let saved = try vault.read() {
                 key = saved
@@ -122,13 +239,19 @@ import NarwhalCore
     func setInterval(_ seconds: Int) {
         guard Self.allowedSeconds.contains(seconds), interval != seconds else { return }
         interval = seconds
+        updateAccounts()
         defaults.set(seconds, forKey: Self.intervalKey)
         tick()
+    }
+
+    private func updateAccounts() {
+        accounts.update(visible: isVisible && mode != .demo, interval: interval)
     }
 
     func panelOpened(at date: Date = .now) {
         guard !isVisible else { return }
         isVisible = true
+        updateAccounts()
         updateMarket()
         failedAt = nil
         tick(at: date)
@@ -136,6 +259,7 @@ import NarwhalCore
 
     func panelClosed() {
         isVisible = false
+        updateAccounts()
         updateMarket()
         closeConsole()
         cancelOperation()
@@ -152,7 +276,7 @@ import NarwhalCore
     // Reopening never resets the time of the last successful snapshot.
     // After a failed request, space retries within this open session.
     var nextRefresh: Date? {
-        guard isVisible, mode == .live, !busy, !blocked, operation == nil else { return nil }
+        guard options.allows("instances.read"), isVisible, mode == .live, !busy, !blocked, operation == nil else { return nil }
         let base = failedAt ?? (needsSync ? .distantPast : snapshot?.fetched ?? .distantPast)
         return max(retryAfter, base.addingTimeInterval(Double(interval)))
     }
@@ -177,11 +301,16 @@ import NarwhalCore
         timer = next
     }
 
+    func reloadAll() {
+        refresh()
+        accounts.refresh()
+    }
+
     func refresh() {
         guard operation == nil else { return }
         if mode == .demo {
             now = .now
-            snapshot = .example(now)
+            snapshot = Snapshot.example(now).limited(to: options)
             return
         }
         guard isVisible, let key, canRefresh else { return }
@@ -189,20 +318,13 @@ import NarwhalCore
     }
 
     func connect(_ input: String) {
-        guard !busy, operation == nil, console == nil else { return }
-        let padding = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{feff}\u{200b}"))
-        var proposed = input.trimmingCharacters(in: padding)
-        guard !proposed.isEmpty else { return }
-        // Accept a single copied Bearer header, but never forward extra header lines.
-        if let prefix = proposed.prefixMatch(of: #/(?i)(?:authorization:[ \t]*)?bearer[ \t]+/#) {
-            proposed = String(proposed[prefix.range.upperBound...]).trimmingCharacters(in: padding)
-        }
-        if proposed.count >= 2, let first = proposed.first, first == proposed.last, first == "\"" || first == "'" {
-            proposed = String(proposed.dropFirst().dropLast()).trimmingCharacters(in: padding)
-        }
-        guard !proposed.isEmpty, !proposed.contains("***"), !proposed.contains("..."),
-              proposed.utf8.allSatisfy({ (33...126).contains($0) }) else {
+        guard options.allows("instances.read"), !busy, operation == nil, console == nil else { return }
+        guard let proposed = try? api.normalizeKey(input) else {
             connectionError = CloudFailure.keyFormat.message
+            return
+        }
+        guard !accounts.containsKey(proposed, provider: manifest.id) else {
+            connectionError = "该密钥已用于其他监控账号。"
             return
         }
         if retryAfter > Date() { connectionError = "平台限流，请稍后再试。"; return }
@@ -215,9 +337,11 @@ import NarwhalCore
         self.connecting = connecting
         timer?.invalidate()
         timer = nil
-        active = Task { [weak self, api] in
+        var policy = options
+        if connecting && key != self.key { policy.resetConnection(manifest) }
+        active = Task { [weak self, api, policy] in
             let result: Result<Snapshot, Error>
-            do { result = .success(try await api.snapshot(key: key)) }
+            do { result = .success(try await api.snapshot(key: key, includeBalance: policy.allows("balance.read")).limited(to: policy)) }
             catch { result = .failure(error) }
             guard let self, !Task.isCancelled else { return }
             self.busy = false
@@ -229,10 +353,15 @@ import NarwhalCore
                 if connecting {
                     do { try self.vault.write(key) }
                     catch { self.connectionError = "验证通过，但无法写入钥匙串。请解锁后重试。"; return }
+                    var updated = self.options
+                    if key != self.key { updated.resetConnection(self.manifest) }
+                    self.options = updated
+                    if let data = try? JSONEncoder().encode(updated) { self.defaults.set(data, forKey: self.preferenceKey) }
                     self.actionNotice = nil
                     self.key = key
                     self.shopping = false
                     self.mode = .live
+                    self.updateAccounts()
                     self.resetList()
                     self.closeSettings()
                 }
@@ -269,8 +398,9 @@ import NarwhalCore
     }
 
     func demo() {
-        guard mode == .disconnected, !busy else { return }
+        guard options.enabled, mode == .disconnected, !busy else { return }
         mode = .demo
+        updateAccounts()
         settings = false
         connectionError = nil
         draftsID = UUID()
@@ -302,6 +432,7 @@ import NarwhalCore
         snapshot = nil
         shopping = false
         mode = .disconnected
+        updateAccounts()
         closeSettings()
         resetList()
         onChange?()
@@ -372,7 +503,7 @@ extension Monitor {
             guard record.kind == kind, logError == nil else { return }
             flow.phase = .resolve
         } else {
-            guard canOperate else { return }
+            guard allows(kind), canOperate else { return }
             if mode == .demo {
                 flow.balance = snapshot?.balance
                 flow.phase = .review
@@ -445,7 +576,7 @@ extension Monitor {
 
     // No suspension between checking the confirmation, saving the lock and entering .sending.
     private func send(_ flow: ActionFlow, key: String) async {
-        guard operation?.phase == .validating, operation?.id == flow.id, isVisible, !Task.isCancelled else { return }
+        guard allows(flow.kind), operation?.phase == .validating, operation?.id == flow.id, isVisible, !Task.isCancelled else { return }
         let id = flow.vm.id
         do {
             var records = try journal.read()
@@ -517,7 +648,7 @@ extension Monitor {
 
 extension Monitor {
     func canUseConsole(_ vm: Instance) -> Bool {
-        guard isVisible, !settings, operation == nil, expanded == vm.id, mode != .disconnected,
+        guard options.allows("console.connect"), isVisible, !settings, operation == nil, expanded == vm.id, mode != .disconnected,
               failure == nil, !stale, pending[vm.id] == nil, logError == nil,
               let latest = all.first(where: { $0.id == vm.id }) else { return false }
         return vm.power == .running && vm.sameConsoleTarget(as: latest)
@@ -525,7 +656,7 @@ extension Monitor {
 
     func openConsole(_ vm: Instance) {
         guard console == nil, canUseConsole(vm) else { return }
-        console = CommandSession(target: vm, demo: mode == .demo, defaults: defaults) { [weak self] in
+        console = CommandSession(target: vm, demo: mode == .demo, defaults: defaults, allowSend: options.allows("console.send")) { [weak self] in
             guard let self, self.mode == .live, self.canUseConsole(vm), let key = self.key
             else { throw CloudFailure.authentication }
             let latest = try await self.api.detail(vm.id, key: key)

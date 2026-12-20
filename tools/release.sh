@@ -22,7 +22,8 @@ case "${1:-}" in
 esac
 
 mkdir -p dist
-work=$(mktemp -d "$PWD/dist/.release.XXXXXXXX")
+# Mount on the system temporary volume even when the checkout lives on an external disk.
+work=$(mktemp -d "${TMPDIR:-/tmp}/WhaleDock.XXXXXXXX")
 mount="$work/mounted"
 mounted=false
 cleanup() {
@@ -46,16 +47,16 @@ grep -E 'Executed [0-9]+ tests?' "$work/tests.log" | tail -1 || true
 echo "2/4  构建 macOS 应用"
 image="$work/image"
 ./tools/build.sh "$image"
-app="$image/NarwhalMenu.app"
+app="$image/WhaleDock.app"
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
 [[ "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || fail "版本号无效。"
-arch=$(lipo -archs "$app/Contents/MacOS/NarwhalMenu")
+arch=$(lipo -archs "$app/Contents/MacOS/WhaleDock")
 case "$arch" in
     arm64|x86_64) ;;
     "arm64 x86_64"|"x86_64 arm64") arch=universal ;;
     *) fail "无法识别可执行文件架构 $arch" ;;
 esac
-base="NarwhalMenu-macOS-$arch-v$version"
+base="WhaleDock-macOS-$arch-v$version"
 dmg="$work/$base.dmg"
 zip="$work/$base.zip"
 if [[ -n "$identity" ]]; then
@@ -70,7 +71,7 @@ ditto -c -k --keepParent "$app" "$zip"
 ln -s /Applications "$image/Applications"
 # Finder icon view with two fixed positions. No Finder automation permission required.
 install -m 644 Resources/DMGLayout.dsstore "$image/.DS_Store"
-hdiutil create -quiet -volname NarwhalMenu -fs HFS+ -format UDZO -nospotlight \
+hdiutil create -quiet -volname WhaleDock -fs HFS+ -format UDZO -nospotlight \
     -srcfolder "$image" "$dmg"
 if [[ -n "$identity" ]]; then
     bundleID=$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")
@@ -81,18 +82,18 @@ fi
 echo "4/4  校验安装包和签名"
 verify_app() {
     codesign --verify --strict "$1"
-    cmp "$app/Contents/MacOS/NarwhalMenu" "$1/Contents/MacOS/NarwhalMenu"
+    cmp "$app/Contents/MacOS/WhaleDock" "$1/Contents/MacOS/WhaleDock"
     cmp "$app/Contents/Info.plist" "$1/Contents/Info.plist"
 }
 ditto -x -k "$zip" "$work/unpacked"
-verify_app "$work/unpacked/NarwhalMenu.app"
+verify_app "$work/unpacked/WhaleDock.app"
 hdiutil verify -quiet "$dmg"
 mkdir "$mount"
-hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$mount" "$dmg"
+hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$dmg"
 mounted=true
 [[ "$(readlink "$mount/Applications")" == /Applications ]] || fail "应用程序快捷方式无效。"
 cmp Resources/DMGLayout.dsstore "$mount/.DS_Store"
-verify_app "$mount/NarwhalMenu.app"
+verify_app "$mount/WhaleDock.app"
 hdiutil detach -quiet "$mount"
 mounted=false
 

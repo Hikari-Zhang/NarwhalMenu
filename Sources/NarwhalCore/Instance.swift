@@ -19,15 +19,39 @@ public enum Power: String, Sendable {
 
 // Intentionally decode only fields used in the UI. Never retain VM credentials.
 public struct Instance: Decodable, Identifiable, Sendable {
+    // Do not decode native adapter metadata from the Narwhal response.
+    private enum CodingKeys: String, CodingKey {
+        case id, remark, machineName, machineRegion, machineEntryHost, status, osName, osImage
+        case cpu, ramMb, diskGb, bandwidthMbps, ramUsedMb, cpuPct, monthlyTrafficGb
+        case monthlyTrafficIn, monthlyTrafficOut, expiresAt, machineExpiresAt, userId, priceMonthly, autoRenew
+    }
     public let id: UUID
+    public internal(set) var externalID: String?
+    public internal(set) var renewalPrice: String?
+    public internal(set) var trafficUsedGB: Double?
+    public internal(set) var cpuSample, memorySample: Date?
+    public internal(set) var monitorNotice: String?
+    public var displayID: String { externalID ?? id.uuidString.lowercased() }
     public let remark, machineName, machineRegion, machineEntryHost, status, osName, osImage: String?
-    public let cpu, ramMb, ramUsedMb, diskGb, bandwidthMbps: Int?
-    public let cpuPct, monthlyTrafficGb, monthlyTrafficIn, monthlyTrafficOut: Double?
+    public let cpu, ramMb, diskGb, bandwidthMbps: Int?
+    public private(set) var ramUsedMb: Int?
+    public private(set) var cpuPct, monthlyTrafficGb, monthlyTrafficIn, monthlyTrafficOut: Double?
+    public func limited(to options: PluginOptions) -> Self {
+        var row = self
+        if !options.allows("metrics.read") { row.ramUsedMb = nil; row.cpuPct = nil; row.cpuSample = nil; row.memorySample = nil }
+        if !options.allows("traffic.read") {
+            row.trafficUsedGB = nil
+            row.monthlyTrafficGb = nil
+            row.monthlyTrafficIn = nil
+            row.monthlyTrafficOut = nil
+        }
+        return row
+    }
     public let expiresAt, machineExpiresAt: Double?
     public let userId: UUID?
     public let priceMonthly: Decimal?
     public let autoRenew: Bool?
-    public var shortID: String { String(id.uuidString.prefix(8)).lowercased() }
+    public var shortID: String { externalID ?? String(id.uuidString.prefix(8)).lowercased() }
     public var name: String {
         for part in [remark, machineName, machineEntryHost] {
             if let s = part?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty { return s }
@@ -42,6 +66,7 @@ public struct Instance: Decodable, Identifiable, Sendable {
     }
     // The API doesn't specify monthly counter units. Allow explicit calibration.
     public func trafficGB(divisor: Double) -> Double? {
+        if let trafficUsedGB { return trafficUsedGB }
         guard let rx = monthlyTrafficIn, let tx = monthlyTrafficOut, rx >= 0, tx >= 0, divisor > 0 else { return nil }
         return (rx + tx) / divisor
     }
@@ -64,7 +89,7 @@ public struct Instance: Decodable, Identifiable, Sendable {
     }
     public func matches(_ text: String) -> Bool {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return query.isEmpty || [name, machineName ?? "", region, id.uuidString, machineEntryHost ?? ""]
+        return query.isEmpty || [name, machineName ?? "", region, displayID, machineEntryHost ?? ""]
             .contains { $0.localizedCaseInsensitiveContains(query) }
     }
 }
@@ -73,6 +98,10 @@ public struct Snapshot: Sendable {
     public let instances: [Instance]
     public let balance: Decimal?
     public let fetched: Date
+    public func limited(to options: PluginOptions) -> Self {
+        Snapshot(instances: instances.map { $0.limited(to: options) },
+                 balance: options.allows("balance.read") ? balance : nil, fetched: fetched)
+    }
     public init(instances: [Instance], balance: Decimal?, fetched: Date = .now) {
         self.instances = instances
         self.balance = balance

@@ -68,26 +68,33 @@ internal sealed class Tray : IDisposable
             Id = 1,
             Flags = 1 | 2 | 4 | 128,
             Message = Callback,
-            Tip = "NarwhalMenu",
+            Tip = "WhaleDock",
             Title = "",
             Info = ""
         };
+        panel.ShowPanel = Show;
+        retry.Tick += (_, _) => Install();
+        Update(false, 0, "WhaleDock");
+    }
+
+    void BuildMenu()
+    {
+        menu.Items.Clear();
         void Item(string name, Action run)
         {
             var item = new MenuItem { Header = name };
             item.Click += (_, _) => panel.Dispatcher.InvokeAsync(run, DispatcherPriority.Background);
             menu.Items.Add(item);
         }
-        Item("我的 VPS", () => { Show(); panel.Home(); });
-        Item("选购 VPS", () => { Show(); panel.Shop(); });
+        foreach (var tab in panel.VisibleTabs)
+            Item(panel.TabName(tab), () => { Show(); panel.SelectTab(tab); });
         Item("立即刷新", () => { Show(); panel.RefreshActive(); });
         menu.Items.Add(new Separator());
-        Item("连接与设置", () => { Show(); panel.SettingsPage(); });
-        Item("打开官网控制台", () => Browse());
+        Item("插件与页签管理…", panel.ShowPlugins);
+        if (panel.Options.Enabled || panel.Multiple) Item("账号与刷新", panel.OpenConnection);
+        if (panel.SiteAddress != null) Item("打开官网控制台", panel.OpenSite);
         menu.Items.Add(new Separator());
         Item("退出", () => Application.Current.Shutdown());
-        retry.Tick += (_, _) => Install();
-        Update(false, 0, "NarwhalMenu");
     }
 
     void Install()
@@ -120,6 +127,7 @@ internal sealed class Tray : IDisposable
             case 0x7b:
                 panel.Hide();
                 SetForegroundWindow(hwnd);
+                BuildMenu();
                 menu.PlacementTarget = panel;
                 menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
                 menu.IsOpen = true;
@@ -130,6 +138,7 @@ internal sealed class Tray : IDisposable
 
     public void Show()
     {
+        panel.ClosePlugins();
         var id = new Identifier { Size = Marshal.SizeOf<Identifier>(), Window = data.Window, Id = 1 };
         if (Shell_NotifyIconGetRect(ref id, out var anchor) != 0 || anchor.Right <= anchor.Left)
         {
@@ -174,7 +183,7 @@ internal sealed class Tray : IDisposable
 
     static nint DrawIcon(bool dim, int count, int size)
     {
-        var image = new BitmapImage(new Uri("pack://application:,,,/NarwhalMenu;component/Mark.png"));
+        var image = new BitmapImage(new Uri("pack://application:,,,/WhaleDock;component/Mark.png"));
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
         {

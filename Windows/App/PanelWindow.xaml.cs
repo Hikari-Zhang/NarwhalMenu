@@ -4,7 +4,14 @@ namespace Narwhal;
 
 internal partial class PanelWindow : Window
 {
-    internal readonly CloudApi Api;
+    internal readonly IProviderPlugin Api;
+    internal PluginManifest Manifest => Api.Manifest;
+    internal PluginOptions Options { get; private set; }
+    internal PanelTab Selected { get; private set; } = PanelTab.Home;
+    internal IEnumerable<PanelTab> VisibleTabs => Options.Visible(Manifest, ActiveAccounts.Select(x => x.Account.Provider)
+        .Concat(Live || IsDemo ? [Manifest.Id] : Array.Empty<string>()));
+    internal string TabName(PanelTab tab) => tab.Provider is { } id ? tab.Title + " · " + Registry[id].Manifest.DisplayName : tab.Title;
+    string PluginFile => Path.Combine(Folder, Manifest.Id + ".json");
     internal readonly string Folder;
     internal readonly Operations Actions;
     internal Settings Prefs = new();
@@ -28,14 +35,19 @@ internal partial class PanelWindow : Window
     bool validating;
     string PrefFile => Path.Combine(Folder, "settings.json");
 
-    public PanelWindow() : this(new CloudApi(), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NarwhalMenu")) { }
-    internal PanelWindow(CloudApi api, string folder, Credentials? vault = null)
+    // Keep the original data directory for settings, commands and pending operations.
+    public PanelWindow() : this(new NarwhalPlugin(), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NarwhalMenu"), null, new QQGPlugin()) { }
+    internal PanelWindow(IProviderPlugin api, string folder, Credentials? vault = null, params IProviderPlugin[] additional)
     {
         credentials = vault ?? new();
-        Api = api;
+        Registry.Register(api);
+        foreach (var other in additional) Registry.Register(other);
+        Api = Registry[api.Manifest.Id];
+        Options = PluginOptions.Initial(Manifest, true);
         Folder = folder;
         Actions = new(api, Path.Combine(folder, "pending.json"));
         InitializeComponent();
+        InitializePlugins();
         dashboard = new(this);
         market = new(this);
         connect = new(this);
@@ -50,6 +62,7 @@ internal partial class PanelWindow : Window
             if (IsVisible)
             {
                 Clock.Reopen();
+                foreach (var row in ActiveAccounts) row.Clock.Reopen();
                 if (Page.Content == market) market.Open();
             }
             else
@@ -57,6 +70,7 @@ internal partial class PanelWindow : Window
                 HiddenAt = Environment.TickCount64;
                 market.Close();
                 connect.Clear();
+                foreach (var row in accounts) row.Stop(false);
                 if (!validating) CancelFetch();
                 if (Page.Content is TerminalView or ActionView && !Actions.Sending) Home();
             }
@@ -78,12 +92,14 @@ internal partial class PanelWindow : Window
     internal void Stop()
     {
         stopping = true;
+        settingsWindow?.Close();
         timer.Stop();
         CancelFetch();
         market.Close();
         if (Page.Content is TerminalView t) t.End();
         if (Page.Content is ActionView a) a.Cancel();
-        Api.Dispose();
+        foreach (var row in accounts) row.Stop(true);
+        foreach (var spec in Registry.Manifests) Registry[spec.Id].Dispose();
     }
 
     internal void Start(bool demo)
@@ -95,8 +111,21 @@ internal partial class PanelWindow : Window
         }
         catch { ConnectionError = "无法读取本机设置，已使用默认值。"; }
         Clock.Seconds = Prefs.Interval;
-        if (demo) { TryDemo(); return; }
-        try { Key = credentials.Read(); }
+        try
+        {
+            Options = LocalFiles.Read(PluginFile, Options);
+            Options.Normalize(Manifest, Registry.Manifests);
+        }
+        catch
+        {
+            Options = PluginOptions.Initial(Manifest, false);
+            Options.Enabled = false;
+            ConnectionError = "插件设置无效，已暂停插件。";
+        }
+        RestoreAccounts();
+        if (!Options.Enabled && !Multiple) { Home(); return; }
+        if (demo && Options.Enabled) { TryDemo(); return; }
+        try { if (Options.Enabled) Key = credentials.Read(); }
         catch (Win32Exception) { ConnectionError = "无法读取 Windows 凭据管理器。"; }
         Home();
     }
@@ -111,8 +140,9 @@ internal partial class PanelWindow : Window
 
     internal void TryDemo()
     {
-        if (Live || Busy) return;
-        Data = Demo.Snapshot(Now);
+        if (!Options.Enabled || Live || Busy) return;
+        foreach (var row in accounts) row.Stop(true);
+        Data = Options.Limit(Demo.Snapshot(Now));
         IsDemo = true;
         ConnectionError = null;
         Home();
@@ -146,39 +176,49 @@ internal partial class PanelWindow : Window
         Schedule();
     }
 
-    internal void Home() => Navigate(!Live && !IsDemo || Data == null && Clock.Blocked ? connect : dashboard);
-    internal void Shop() => Navigate(market);
-    internal void SettingsPage() => Navigate(connect);
+    internal void Home() => SelectTab(PanelTab.Home);
+    internal void Shop()
+    {
+        if (VisibleTabs.FirstOrDefault(t => t.View == "catalog") is { } t) SelectTab(t);
+    }
+    internal void SettingsPage() => Navigate(Options.Enabled || Multiple ? connect : inactive);
     internal void Begin(Instance vm, Operation kind)
     {
-        if (Busy || Page.Content != dashboard || !IsVisible || (!Healthy && Actions.Find(vm) == null)
-            || !IsDemo && Actions.StorageFailed) return;
+        if (!Options.Enabled || Busy || Page.Content != dashboard || !IsVisible ||
+            Data?.Instances.Any(x => ReferenceEquals(x, vm)) != true || !IsDemo && Actions.StorageFailed) return;
+        var pending = IsDemo ? null : Actions.Find(vm);
+        if (pending == null ? !Options.Allows(kind) || !Healthy : pending.Kind != kind) return;
         Notice = null;
         var action = new ActionView(this, vm, kind);
         Navigate(action);
         if (Page.Content == action) action.Load();
     }
-    internal bool CanConnect(Instance vm) => Healthy && vm.Running && (IsDemo || Actions.Find(vm) == null)
+    internal bool CanConnect(Instance vm) => Options.Allows("console.connect") && Healthy && vm.Running && (IsDemo || Actions.Find(vm) == null)
         && Data!.Instances.Any(vm.SameTarget);
     internal void Terminal(Instance vm)
     {
-        if (CanConnect(vm) && Page.Content == dashboard) Navigate(new TerminalView(this, vm));
+        if (CanConnect(vm) && Data!.Instances.Any(x => ReferenceEquals(x, vm)) && Page.Content == dashboard) Navigate(new TerminalView(this, vm));
     }
     internal void RefreshActive()
     {
         if (Page.Content == market) market.Refresh();
-        else if (Page.Content == dashboard || Page.Content == connect) Fetch();
+        else if (Page.Content == dashboard || Page.Content == connect)
+        {
+            if (IsVisible) foreach (var row in ActiveAccounts) row.Fetch(Schedule);
+            Fetch();
+        }
     }
     internal void Schedule()
     {
         timer.Stop();
         if (stopping) return;
-        var next = Clock.Next(Live && IsVisible, Busy || Page.Content is ActionView || Actions.Sending);
+        var next = Clock.Next(Options.Allows("instances.read") && Live && IsVisible, Busy || Page.Content is ActionView || Actions.Sending);
         var now = Now;
         if (next <= now) { Fetch(); return; }
         var stale = Clock.Fetched?.AddMinutes(10);
         if (stale > now && (next == null || stale < next)) next = stale;
         if (Clock.RetryAt > now && IsVisible && (next == null || Clock.RetryAt < next)) next = Clock.RetryAt;
+        next = ScheduleAccounts(next, now);
         if (next != null)
         {
             timer.Interval = TimeSpan.FromMilliseconds(Math.Clamp((next.Value - now).TotalMilliseconds + 10, 20, 86400000));
@@ -199,27 +239,46 @@ internal partial class PanelWindow : Window
         int issues = Data?.Instances.Count(vm => vm.Priority(now) < 3 || (!IsDemo && Actions.Find(vm) != null)) ?? 0;
         int running = Data?.Instances.Count(vm => vm.Running) ?? 0;
         var dim = Live && Clock.Dim(now);
-        var hint = IsDemo ? "演示模式" : !Live ? "连接独角鲸云" : Clock.Error ??
+        var hint = !Options.Enabled ? "未启用服务商插件" : IsDemo ? "演示模式" : !Live ? "连接" + Manifest.DisplayName : Clock.Error ??
             (dim ? "数据已过期" : Data == null ? "打开查看最新状态" : $"{running} / {Data.Instances.Count} 运行中，{issues} 台待处理");
-        StatusChanged?.Invoke(dim, dim || IsDemo ? 0 : issues, "NarwhalMenu · " + hint +
+        if (Multiple)
+        {
+            var primary = Live && !dim && Data != null;
+            if (!primary) running = issues = 0;
+            var others = ActiveAccounts.Where(x => x.Current).SelectMany(x => x.Data!.Instances).ToList();
+            running += others.Count(vm => vm.Running);
+            issues += others.Count(vm => vm.Priority(now) < 3);
+            var failed = ActiveAccounts.Count(x => !x.Current) + (Live && !primary ? 1 : 0);
+            dim = !primary && ActiveAccounts.All(x => !x.Current && (x.Clock.Error != null || x.Data != null));
+            hint = $"{running} 台运行中，{failed} 个账号未同步";
+        }
+        StatusChanged?.Invoke(dim, dim || IsDemo ? 0 : issues, "WhaleDock（鲸港）· " + hint +
             (Data == null ? "" : "\n更新于 " + DateText(Data.Fetched)));
         bool shop = Page.Content == market, main = Page.Content == dashboard;
-        bool settings = Page.Content == connect && (Live || IsDemo) && !(Clock.Blocked && Data == null);
+        bool settings = Page.Content == connect && (Multiple || (Live || IsDemo) && !(Clock.Blocked && Data == null));
         Header.Visibility = Footer.Visibility = ShowIf(Page.Content is not (ActionView or TerminalView));
         Tabs.Visibility = ShowIf(!settings);
         Back.Visibility = SettingsTitle.Visibility = ShowIf(settings);
         Back.IsEnabled = !validating;
-        Mine.Content = Live || IsDemo ? "我的 VPS" : "连接账号";
-        Mine.SetResourceReference(BackgroundProperty, shop ? "Clear" : "CardFill");
-        MarketTab.SetResourceReference(BackgroundProperty, shop ? "CardFill" : "Clear");
+        Mine.Content = PanelTab.Home.Title;
+        var extra = Selected == PanelTab.Home ? VisibleTabs.Skip(1).FirstOrDefault() : Selected;
+        ExtraTab.Tag = extra;
+        ExtraTab.ToolTip = extra?.Title;
+        ExtraTab.Content = new TextBlock { Text = extra?.Title, MaxWidth = 72, TextTrimming = TextTrimming.CharacterEllipsis };
+        ExtraTab.Visibility = ShowIf(extra != null);
+        MoreTabs.Visibility = ShowIf(!settings);
+        Site.Visibility = ShowIf(SiteAddress != null);
+        Mine.SetResourceReference(BackgroundProperty, Selected == PanelTab.Home ? "CardFill" : "Clear");
+        ExtraTab.SetResourceReference(BackgroundProperty, Selected == PanelTab.Home ? "Clear" : "CardFill");
         DemoBadge.Visibility = LeaveDemo.Visibility = ShowIf(IsDemo);
         SearchButton.Visibility = ShowIf(main);
-        Gear.Visibility = ShowIf(!settings && (Live || IsDemo));
+        Gear.Visibility = ShowIf(!settings);
+        Gear.IsEnabled = !validating;
         Reload.Visibility = ShowIf(main || shop && !IsDemo);
-        Reload.IsEnabled = shop ? market.CanRefresh : !Busy && now >= Clock.RetryAt;
+        Reload.IsEnabled = shop ? market.CanRefresh : Multiple || !Busy && now >= Clock.RetryAt;
         Reload.Content = (shop ? market.Loading : Busy) ? "\uE895" : "\uE72C";
         Stamp.Visibility = ShowIf(!IsDemo);
-        Stamp.Text = shop ? market.Status : !Live ? "未连接" : Clock.Blocked ? "验证未通过" :
+        Stamp.Text = shop ? market.Status : Multiple ? hint : !Live ? "未连接" : Clock.Blocked ? "验证未通过" :
             Data == null ? (Busy ? "正在同步…" : "待同步") : $"{(dim ? "上次更新" : "更新于")} {Data.Fetched.LocalDateTime:HH:mm:ss}";
         Stamp.ToolTip = hint;
         Stamp.SetResourceReference(ForegroundProperty, dim && !shop ? "Orange" : "Secondary");
@@ -236,8 +295,8 @@ internal partial class PanelWindow : Window
 
     internal async void Fetch(string? input = null)
     {
-        if (!IsVisible || Busy || Page.Content is ActionView || Actions.Sending) return;
-        if (IsDemo) { Data = Demo.Snapshot(Now); Render(); return; }
+        if (!Options.Allows("instances.read") || !IsVisible || Busy || Page.Content is ActionView || Actions.Sending) return;
+        if (IsDemo) { Data = Options.Limit(Demo.Snapshot(Now)); Render(); return; }
         if (Now < Clock.RetryAt) { connect.Error("平台限流，请稍后再试。"); return; }
         var key = input ?? Key;
         if (key == null) return;
@@ -249,12 +308,22 @@ internal partial class PanelWindow : Window
         bool goHome = false;
         try
         {
-            key = CloudApi.Normalize(key);
-            var data = await Api.Snapshot(key, request.Token);
+            key = Api.NormalizeKey(key);
+            if (input != null && HasKey(Manifest.Id, key)) throw new CloudError("该密钥已用于其他监控账号。");
+            var policy = Options.Copy();
+            if (input != null && key != Key) policy.ResetConnection(Manifest);
+            var data = policy.Limit(await Api.Snapshot(key, request.Token, policy.Allows("balance.read")));
             if (request.IsCancellationRequested) return;
             if (input != null)
             {
-                credentials.Save(key);
+                LocalFiles.Save(PluginFile, policy);
+                try { credentials.Save(key); }
+                catch
+                {
+                    LocalFiles.Save(PluginFile, Options);
+                    throw;
+                }
+                Options = policy;
                 Key = key;
                 Notice = null;
                 dashboard.Reset();
@@ -269,7 +338,7 @@ internal partial class PanelWindow : Window
         {
             var error = e as CloudError ?? new CloudError(e is Win32Exception ? "无法写入凭据管理器，原密钥已保留。" : "网络请求失败。");
             if (input != null) { ConnectionError = error.Message; Clock.Limit(error, Now); }
-            else { Clock.Fail(error, Now); goHome = Data == null && Clock.Blocked && Page.Content == dashboard; }
+            else { Clock.Fail(error, Now); goHome = Data == null && !Multiple && Clock.Blocked && Page.Content == dashboard; }
         }
         catch (Exception) when (request.IsCancellationRequested) { }
         finally
@@ -285,10 +354,8 @@ internal partial class PanelWindow : Window
 
     void SearchClick(object s, RoutedEventArgs e) => dashboard.ToggleSearch();
     void RefreshClick(object s, RoutedEventArgs e) => RefreshActive();
-    void SettingsClick(object s, RoutedEventArgs e) => SettingsPage();
     void HomeClick(object s, RoutedEventArgs e) => Home();
-    void MarketClick(object s, RoutedEventArgs e) => Shop();
-    void BrowseClick(object s, RoutedEventArgs e) => Browse();
+    void BrowseClick(object s, RoutedEventArgs e) => OpenSite();
     void DisconnectClick(object s, RoutedEventArgs e) => Disconnect();
     void QuitClick(object s, RoutedEventArgs e) => Application.Current.Shutdown();
 }

@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "id": "cloud.fuckip.narwhal",
+  "displayName": "独角鲸云",
+  "version": "1.0.0",
+  "hostApi": 1,
+  "kind": "provider",
+  "runtime": "builtin",
+  "platforms": ["macos", "windows"],
+  "account": {
+    "multiple": true,
+    "fields": [
+      { "id": "alias", "type": "text", "label": "账号别名", "maxLength": 40 },
+      { "id": "apiKey", "type": "secret", "label": "API Key", "required": true }
+    ]
+  },
+  "origins": {
+    "api": "https://api.fuckip.me",
+    "terminal": "wss://api.fuckip.me",
+    "website": "https://dash.fuckip.me"
+  },
+  "capabilities": [
+    { "id": "catalog.read", "title": "公开套餐", "scope": "plugin", "anonymous": true, "default": true },
+    { "id": "instances.read", "title": "实例列表与详情", "scope": "connection", "requiredForMonitoring": true },
+    { "id": "metrics.read", "title": "CPU 与内存", "scope": "connection", "requires": ["instances.read"], "default": true },
+    { "id": "traffic.read", "title": "月流量", "scope": "connection", "requires": ["instances.read"], "default": true },
+    { "id": "balance.read", "title": "账户余额", "scope": "connection", "default": false },
+    { "id": "instance.renew", "title": "单次续费", "scope": "connection", "requires": ["instances.read", "balance.read"], "default": false },
+    { "id": "instance.restart", "title": "重启实例", "scope": "connection", "requires": ["instances.read"], "default": false },
+    { "id": "console.connect", "title": "打开终端", "scope": "connection", "requires": ["instances.read"], "default": false },
+    { "id": "console.send", "title": "发送命令", "scope": "connection", "requires": ["console.connect"], "default": false }
+  ],
+  "ui": {
+    "cardFields": ["cpuPercent", "memoryPercent", "traffic", "expiry", "price"],
+    "details": ["externalID", "host", "system", "specs", "bandwidth", "autoRenew"],
+    "actions": ["instance.renew", "instance.restart", "console.connect"],
+    "tabs": [
+      {
+        "id": "market",
+        "title": "选购 VPS",
+        "view": "catalog",
+        "scope": "plugin",
+        "requires": ["catalog.read"],
+        "defaultVisible": true
+      }
+    ]
+  },
+  "settings": [
+    { "id": "trafficUnit", "label": "月流量换算", "type": "enum", "scopes": ["plugin", "connection"], "choices": ["bytesBinary", "bytesDecimal", "gb"], "default": "bytesBinary", "requires": ["traffic.read"] },
+    { "id": "refreshSeconds", "label": "刷新间隔", "type": "integer", "scopes": ["connection"], "min": 5, "max": 600, "inherit": "global.refreshSeconds" }
+  ]
+}

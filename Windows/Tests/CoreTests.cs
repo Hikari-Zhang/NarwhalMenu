@@ -226,3 +226,13 @@ public class CoreTests
         Directory.Delete(dir, true);
     }
 }
+
+internal sealed class FakeHandler(Func<HttpRequestMessage, HttpResponseMessage> run) : HttpMessageHandler
+{
+    public int Count;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken token)
+    {
+        Count++;
+        return Task.FromResult(run(req));
+    }
+}

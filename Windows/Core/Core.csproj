@@ -1,7 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <AssemblyName>NarwhalMenu.Core</AssemblyName>
+    <AssemblyName>WhaleDock.Core</AssemblyName>
     <RootNamespace>Narwhal</RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../Sources/NarwhalCore/Plugins/*.manifest.json" LogicalName="Plugins.%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

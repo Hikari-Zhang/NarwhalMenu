@@ -14,8 +14,23 @@ public sealed class CloudError(string message, bool blocked = false, int wait = 
     public static CloudError Invalid() => new("数据格式与预期不符，未更新。");
 }
 
-public sealed class CloudApi : IDisposable
+// Existing clients and tests can continue to inject the original HTTP adapter.
+public sealed class CloudApi(HttpMessageHandler? handler = null) : NarwhalPlugin(handler);
+
+public class NarwhalPlugin : IProviderPlugin
 {
+    public const string PluginId = "cloud.fuckip.narwhal";
+    static readonly PluginManifest BuiltIn = PluginManifest.Read("narwhal.manifest.json");
+    public PluginManifest Manifest => BuiltIn.Id == PluginId && BuiltIn.Origins["api"] == "https://api.fuckip.me"
+        && BuiltIn.Origins["website"] == "https://dash.fuckip.me" ? BuiltIn : throw new InvalidDataException("独角鲸云清单无效。");
+    public IReadOnlySet<string> Implemented { get; } = new HashSet<string>
+    {
+        "instances.read", "metrics.read", "traffic.read", "balance.read", "catalog.read",
+        "instance.renew", "instance.restart", "console.connect", "console.send"
+    };
+    public ConsoleChannel CreateChannel() => new();
+    public string NormalizeKey(string input) => Normalize(input);
+
     const string Origin = "https://api.fuckip.me/api/v1/";
     static readonly JsonSerializerOptions Json = new()
     {
@@ -24,7 +39,7 @@ public sealed class CloudApi : IDisposable
         RespectNullableAnnotations = true
     };
     readonly HttpClient client;
-    public CloudApi(HttpMessageHandler? handler = null)
+    public NarwhalPlugin(HttpMessageHandler? handler = null)
     {
         client = new(handler ?? new SocketsHttpHandler
         {
@@ -103,7 +118,7 @@ public sealed class CloudApi : IDisposable
     record Page([property: JsonRequired, JsonPropertyName("page")] int PageNumber, [property: JsonRequired] int Total, Instance[] Vms);
     record Catalog([property: JsonRequired] int Total, Plan[] Plans);
 
-    public async Task<Snapshot> Snapshot(string key, CancellationToken token)
+    public async Task<Snapshot> Snapshot(string key, CancellationToken token, bool includeBalance = true)
     {
         var rows = new List<Instance>();
         var ids = new HashSet<Guid>();
@@ -121,6 +136,8 @@ public sealed class CloudApi : IDisposable
             if (rows.Count == total) break;
             if (rows.Count > total || page.Vms.Length == 0) throw CloudError.Incomplete();
         }
+        token.ThrowIfCancellationRequested();
+        if (!includeBalance) return new(rows, null, DateTimeOffset.UtcNow);
         decimal? balance;
         try { balance = await Balance(key, token).ConfigureAwait(false); }
         catch (CloudError e) when (!e.Blocked && e.RetrySeconds == 0) { balance = null; }
@@ -137,7 +154,7 @@ public sealed class CloudApi : IDisposable
         return vm.Id == id ? vm : throw CloudError.Incomplete();
     }
 
-    internal Task Submit(Guid id, Operation kind, string key) =>
+    Task IProviderPlugin.Submit(Guid id, Operation kind, string key) =>
         Get<object>($"vms/{id}/" + (kind == Operation.Renew ? "renew" : "restart"), key, CancellationToken.None, true);
 
     public async Task<Plan[]> Plans(CancellationToken token)

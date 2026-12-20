@@ -1,11 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
-    <UseWPF>true</UseWPF>
+    <TargetFramework Condition="'$(CoreOnly)' == 'true'">net10.0</TargetFramework>
+    <UseWPF Condition="'$(CoreOnly)' != 'true'">true</UseWPF>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../App/App.csproj" />
+    <ProjectReference Include="../App/App.csproj" Condition="'$(CoreOnly)' != 'true'" />
+    <ProjectReference Include="../Core/Core.csproj" Condition="'$(CoreOnly)' == 'true'" />
+    <Compile Remove="UiTests.cs" Condition="'$(CoreOnly)' == 'true'" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" PrivateAssets="all" />

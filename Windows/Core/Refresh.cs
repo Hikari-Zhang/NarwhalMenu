@@ -19,6 +19,7 @@ public sealed class RefreshClock
         var at = due?.AddSeconds(Seconds) ?? DateTimeOffset.MinValue;
         return at < RetryAt ? RetryAt : at;
     }
+    public RefreshClock WithoutSnapshot() => new() { Seconds = Seconds, RetryAt = RetryAt };
     public void Reopen() => Failed = null;
     public void Success(DateTimeOffset fetched)
     {

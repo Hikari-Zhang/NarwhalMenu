@@ -51,10 +51,22 @@ private struct Meter: View {
 struct ServerCard: View {
     @ObservedObject var model: Monitor
     let vm: Instance
+    var source: ReadConnection? = nil
+    @State private var extraOpen = false
+    private var qqg: Bool { source?.account.provider == QQGPlugin.pluginID }
+    private var price: String {
+        if qqg { return vm.renewalPrice ?? "续费价未知" }
+        return vm.priceMonthly == nil ? "月价未知" : usd(vm.priceMonthly) + "/月"
+    }
+    private func delayed(_ sample: Date?) -> Bool {
+        sample.map { model.now.timeIntervalSince($0) > 600 } ?? false
+    }
+    private var metrics: Bool { source?.account.metrics ?? model.options.allows("metrics.read") }
+    private var usage: Bool { source?.account.traffic ?? model.options.allows("traffic.read") }
     @AppStorage("monthlyScale") private var scale = TrafficScale.binary
     @State private var copied = ""
     @State private var hover = false
-    private var isOpen: Bool { model.expanded == vm.id }
+    private var isOpen: Bool { source == nil ? model.expanded == vm.id : extraOpen }
     private var flag: String {
         let letters = vm.region.unicodeScalars
         guard letters.count == 2, letters.allSatisfy({ (65...90).contains($0.value) }) else { return "🌐" }
@@ -97,11 +109,13 @@ struct ServerCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(.easeInOut(duration: 0.16)) { model.expanded = isOpen ? nil : vm.id }
+                withAnimation(.easeInOut(duration: 0.16)) {
+                    if source == nil { model.expanded = isOpen ? nil : vm.id } else { extraOpen.toggle() }
+                }
             } label: {
                 VStack(spacing: 12) {
                     HStack(spacing: 8) {
-                        if model.pending[vm.id] != nil {
+                        if source == nil && model.pending[vm.id] != nil {
                             Image(systemName: "clock").foregroundStyle(.orange).help("有操作待核对")
                         }
                         Text(flag).font(.system(size: 19))
@@ -115,20 +129,34 @@ struct ServerCard: View {
                         Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(.secondary).rotationEffect(.degrees(isOpen ? 90 : 0))
                     }
-                    HStack(spacing: 18) {
-                        Meter(title: "CPU", value: pct(vm.cpuPct), fraction: vm.cpuPct.map { $0 / 100 }, tint: .blue)
-                        Meter(title: "内存", value: pct(vm.memoryPercent), fraction: vm.memoryPercent.map { $0 / 100 }, tint: .indigo)
+                    if metrics && !model.options.hiddenFields.contains("CPU 与内存") {
+                        HStack(spacing: 18) {
+                            Meter(title: "CPU", value: pct(vm.cpuPct), fraction: vm.cpuPct.map { $0 / 100 }, tint: .blue)
+                            Meter(title: "内存", value: pct(vm.memoryPercent), fraction: vm.memoryPercent.map { $0 / 100 }, tint: .indigo)
+                        }
+                        if delayed(vm.cpuSample) || delayed(vm.memorySample) {
+                            let names = [delayed(vm.cpuSample) ? "CPU" : nil, delayed(vm.memorySample) ? "内存" : nil]
+                            Text(names.compactMap { $0 }.joined(separator: "、") + "采样延迟 · 展开查看时间")
+                                .font(.caption).foregroundStyle(.orange)
+                        }
                     }
-                    Meter(title: "月流量", value: trafficText,
-                          fraction: vm.monthlyTrafficGb.flatMap { cap in cap > 0 ? traffic.map { $0 / cap } : nil }, tint: .teal)
+                    if let notice = vm.monitorNotice { Text(notice).font(.caption).foregroundStyle(.orange) }
+                    if usage && !model.options.hiddenFields.contains("月流量") {
+                        Meter(title: "月流量", value: trafficText,
+                              fraction: vm.monthlyTrafficGb.flatMap { cap in cap > 0 ? traffic.map { $0 / cap } : nil }, tint: .teal)
+                    }
                     HStack(spacing: 5) {
-                        Group {
-                            Image(systemName: "calendar")
-                            Text(expiry)
-                        }.foregroundStyle(vm.due(model.now) ? Color.orange : Color.secondary)
+                        if !model.options.hiddenFields.contains("到期日") {
+                            Group {
+                                Image(systemName: "calendar")
+                                Text(expiry)
+                            }.foregroundStyle(vm.due(model.now) ? Color.orange : Color.secondary)
+                        }
                         Spacer(minLength: 4)
-                        Text(vm.priceMonthly == nil ? "月价未知" : usd(vm.priceMonthly) + "/月")
-                            .foregroundStyle(.secondary)
+                        if !model.options.hiddenFields.contains("价格") {
+                            Text(price)
+                                .foregroundStyle(.secondary)
+                        }
                         if vm.autoRenew == true {
                             Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(mintInk).help("已开启自动续费")
                         }
@@ -140,36 +168,52 @@ struct ServerCard: View {
             if isOpen {
                 VStack(spacing: 8) {
                     Divider()
-                    InstanceTabs(model: model, vm: vm)
-                    if let record = model.pending[vm.id] {
-                        Button {
-                            model.begin(record.kind, id: vm.id)
-                        } label: {
-                            Label("核对\(record.kind.label)结果…", systemImage: "clock.badge.questionmark")
-                                .frame(maxWidth: .infinity)
-                        }.disabled(model.busy || model.logError != nil)
-                        Text(record.note).font(.caption).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } else {
-                        HStack(spacing: 10) {
-                            Button { model.begin(.renew, id: vm.id) } label: {
-                                Label("续费…", systemImage: "creditcard").frame(maxWidth: .infinity)
-                            }.disabled(![.running, .stopped].contains(vm.power))
-                            Button { model.begin(.restart, id: vm.id) } label: {
-                                Label("重启…", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
-                            }.disabled(vm.power != .running)
-                        }.controlSize(.large).disabled(!model.canOperate)
+                    if source == nil {
+                        if model.options.allows("console.connect") { InstanceTabs(model: model, vm: vm) }
+                        if let record = model.pending[vm.id] {
+                            Button {
+                                model.begin(record.kind, id: vm.id)
+                            } label: {
+                                Label("核对\(record.kind.label)结果…", systemImage: "clock.badge.questionmark")
+                                    .frame(maxWidth: .infinity)
+                            }.disabled(model.busy || model.logError != nil)
+                            Text(record.note).font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            HStack(spacing: 10) {
+                                if model.allows(.renew) {
+                                    Button { model.begin(.renew, id: vm.id) } label: {
+                                        Label("续费…", systemImage: "creditcard").frame(maxWidth: .infinity)
+                                    }.disabled(![.running, .stopped].contains(vm.power))
+                                }
+                                if model.allows(.restart) {
+                                    Button { model.begin(.restart, id: vm.id) } label: {
+                                        Label("重启…", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
+                                    }.disabled(vm.power != .running)
+                                }
+                            }.controlSize(.large).disabled(!model.canOperate)
+                        }
+                        Divider()
+                    } else { Text("仅监控 · " + (source?.label ?? "")) }
+                    if qqg, let id = vm.externalID, let url = URL(string: "https://www.qqg.net/productdetail.htm?id=" + id) {
+                        Link("打开 QQG 控制台 ↗", destination: url)
                     }
-                    Divider()
-                    detail("实例 ID", vm.shortID, copy: vm.id.uuidString.lowercased())
+                    detail("实例 ID", vm.shortID, copy: vm.displayID)
                     if let host = vm.machineEntryHost, !host.isEmpty { detail("入口地址", host, copy: host) }
                     detail("系统", vm.osName ?? vm.osImage ?? "—")
                     let config = [vm.cpu.map { "\($0) 核" }, vm.ramMb.map { "\($0) MB 内存" }, vm.diskGb.map { "\($0) GB 硬盘" }].compactMap { $0 }
                     detail("配置", config.isEmpty ? "—" : config.joined(separator: " · "))
-                    detail("已用内存", vm.ramUsedMb.map { "\($0) MB" } ?? "—")
-                    detail("带宽", vm.bandwidthMbps.map { $0 == 0 ? "不限" : "\($0) Mbps" } ?? "—")
+                    if metrics {
+                        detail("已用内存", vm.ramUsedMb.map { "\($0) MB" } ?? "—")
+                        detail("CPU", pct(vm.cpuPct))
+                        if let date = vm.cpuSample { detail("CPU 采样", date.formatted(date: .numeric, time: .standard)) }
+                        if let date = vm.memorySample { detail("内存采样", date.formatted(date: .numeric, time: .standard)) }
+                    }
+                    if usage { detail("月流量", trafficText) }
+                    detail(qqg ? "续费价" : "月价", qqg ? price : usd(vm.priceMonthly))
+                    if !qqg { detail("带宽", vm.bandwidthMbps.map { $0 == 0 ? "不限" : "\($0) Mbps" } ?? "—") }
                     detail("到期时间", vm.expiry?.formatted(date: .numeric, time: .standard) ?? "—")
-                    detail("自动续费", vm.autoRenew.map { $0 ? "已开启" : "已关闭" } ?? "未知")
+                    if !qqg { detail("自动续费", vm.autoRenew.map { $0 ? "已开启" : "已关闭" } ?? "未知") }
                 }.padding(.horizontal, 14).padding(.bottom, 14).font(.system(size: 12))
             }
         }

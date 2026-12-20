@@ -18,10 +18,10 @@ internal static class Display
     public static string Units(long? n, string suffix) => n == null ? "—" : $"{n} {suffix}";
     public static Visibility ShowIf(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
     public static DateTimeOffset Now => DateTimeOffset.UtcNow;
-    public static void Browse(string url = "https://dash.fuckip.me/")
+    public static void Browse(string url)
     {
         try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
-        catch { MessageBox.Show("请手动访问 " + url, "NarwhalMenu"); }
+        catch { MessageBox.Show("请手动访问 " + url, "WhaleDock"); }
     }
     public static void Theme(ResourceDictionary res, bool dark)
     {

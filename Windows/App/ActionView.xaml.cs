@@ -75,7 +75,7 @@ internal partial class ActionView : UserControl
             }
             else if (review != null)
             {
-                if (!app.Healthy) { Fail(new CloudError("数据已过期，请返回刷新后重新确认。")); return; }
+                if (!app.Options.Allows(kind) || !app.Healthy) { Fail(new CloudError("数据已过期，请返回刷新后重新确认。")); return; }
                 Warning.Text = "正在再次核对…";
                 var note = app.IsDemo ? $"演示完成，未实际{Label}或扣款。" :
                     await app.Actions.Confirm(review, app.Key!, check.Token, () =>
@@ -98,5 +98,5 @@ internal partial class ActionView : UserControl
         Warning.Text = "请确认已在官网核实结果。此操作只清除本机记录，解除后可再次提交。";
     }
     void Leave(object s, RoutedEventArgs e) => app.Home();
-    void Website(object s, RoutedEventArgs e) => Browse();
+    void Website(object s, RoutedEventArgs e) => app.OpenSite();
 }

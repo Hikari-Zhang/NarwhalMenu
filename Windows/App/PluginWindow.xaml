@@ -1,0 +1,77 @@
+<Window x:ClassModifier="internal" x:Class="Narwhal.PluginWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="鲸港设置" Width="520" Height="620" MinWidth="480" MinHeight="420"
+ WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13"
+ Background="{DynamicResource Backdrop}" Foreground="{DynamicResource Ink}">
+ <DockPanel Margin="18">
+  <UniformGrid DockPanel.Dock="Top" Columns="4" Margin="0,0,0,16">
+   <Button x:Name="Features" Content="插件与功能" Click="FeaturesClick"/>
+   <Button x:Name="LayoutButton" Content="页签与卡片" Click="LayoutClick" Margin="5,0"/>
+   <Button x:Name="Account" Content="账号与刷新 ↗" Click="AccountClick"/>
+   <Button x:Name="MoreAccounts" Content="更多账号" Click="MoreAccountsClick" Margin="5,0,0,0"/>
+  </UniformGrid>
+  <TextBlock x:Name="Feedback" DockPanel.Dock="Bottom" TextWrapping="Wrap" Foreground="{DynamicResource Orange}"/>
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+   <StackPanel>
+    <StackPanel x:Name="ReadPage">
+     <Border Style="{StaticResource Card}" Padding="15">
+      <StackPanel>
+       <TextBlock Style="{StaticResource Title}" Text="添加只读监控账号"/>
+       <ComboBox Name="Provider" DisplayMemberPath="DisplayName" SelectionChanged="ProviderChanged" Margin="0,10"/>
+       <DockPanel Margin="0,4"><TextBlock Text="账号别名" Width="84"/><TextBox Name="Alias" MaxLength="40" Padding="6"/></DockPanel>
+       <StackPanel Name="QQGFields" Visibility="Collapsed">
+        <DockPanel Margin="0,4"><TextBlock Text="QQG 账号" Width="84"/><TextBox Name="Username" ToolTip="注册邮箱或手机号" Padding="6"/></DockPanel>
+        <TextBlock Style="{StaticResource Note}" Text="填写注册邮箱或手机号及 API Token，勿填登录密码。"/>
+        <Button Content="在 QQG 安全中心创建 API Token ↗" Click="OpenQQG" Margin="0,4"/>
+       </StackPanel>
+       <DockPanel Margin="0,4"><TextBlock Name="KeyTitle" Text="API Key" Width="84"/><PasswordBox Name="KeyInput" MaxLength="2560" Padding="6"/></DockPanel>
+       <Button x:Name="AddAccount" Click="AddAccountClick" Content="验证并添加" Margin="0,9"/>
+       <TextBlock Style="{StaticResource Note}" Text="密钥保存在 Windows 凭据管理器。额外账号仅用于监控，退出演示后可添加。"/>
+      </StackPanel>
+     </Border>
+     <StackPanel Name="AccountList"/>
+    </StackPanel>
+    <StackPanel x:Name="Permissions">
+     <Border Style="{StaticResource Card}" Padding="15">
+      <StackPanel>
+       <CheckBox x:Name="Enabled" FontSize="15" FontWeight="Bold" Click="EnableClick" Foreground="{DynamicResource Ink}"/>
+       <TextBlock x:Name="Status" Style="{StaticResource Muted}" Margin="0,7"/>
+       <TextBlock Style="{StaticResource Note}" Text="停用将关闭连接并停止刷新。保留本机凭据、快捷命令和待核对记录。"/>
+      </StackPanel>
+     </Border>
+     <StackPanel Name="OtherProviders"/>
+     <Border Style="{StaticResource Card}" Padding="15">
+      <StackPanel>
+       <TextBlock Style="{StaticResource Title}" Text="独角鲸云 · 主账号功能与公开套餐"/>
+       <StackPanel x:Name="Capabilities" Margin="0,8"/>
+       <Button x:Name="ReadOnlyButton" Content="仅监控 · 撤销续费、重启和终端权限" Click="ReadOnlyClick"/>
+       <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0" Text="关闭余额会撤销续费。关闭终端会撤销命令发送。恢复时需要逐项开启。"/>
+      </StackPanel>
+     </Border>
+    </StackPanel>
+    <StackPanel x:Name="LayoutPage">
+     <Border Style="{StaticResource Card}" Padding="15">
+      <StackPanel>
+       <TextBlock Style="{StaticResource Title}" Text="面板页签"/>
+       <TextBlock Text="我的 VPS  ·  固定首页" Margin="0,10,0,4" Style="{StaticResource Muted}"/>
+       <StackPanel x:Name="Entries"/>
+       <DockPanel Margin="0,12,0,0">
+        <Button DockPanel.Dock="Right" Content="添加页签" Click="AddClick"/>
+        <ComboBox DockPanel.Dock="Right" Name="Filter" Width="128" Margin="6,0"/>
+        <TextBox Name="TabName" MaxLength="16" ToolTip="自定义页签名称" Padding="6"/>
+       </DockPanel>
+      </StackPanel>
+     </Border>
+     <Border Style="{StaticResource Card}" Padding="15">
+      <StackPanel>
+       <TextBlock Style="{StaticResource Title}" Text="卡片字段"/>
+       <TextBlock Style="{StaticResource Note}" Text="隐藏字段不会撤销读取授权。" Margin="0,6"/>
+       <StackPanel Name="Fields"/>
+      </StackPanel>
+     </Border>
+    </StackPanel>
+   </StackPanel>
+  </ScrollViewer>
+ </DockPanel>
+</Window>

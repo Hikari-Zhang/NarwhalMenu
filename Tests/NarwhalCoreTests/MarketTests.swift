@@ -1,6 +1,6 @@
 import XCTest
 @testable import NarwhalCore
-@testable import NarwhalMenu
+@testable import WhaleDock
 
 private let sample = """
 {"id":"00000000-0000-0000-0000-000000000001","name":"Mini","owner_name":"Cloud A",

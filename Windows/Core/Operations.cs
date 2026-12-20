@@ -60,7 +60,7 @@ public static class LocalFiles
     }
 }
 
-public sealed class Operations(CloudApi api, string file)
+public sealed class Operations(IProviderPlugin api, string file)
 {
     List<Pending> journal = [];
     public bool StorageFailed { get; private set; }
