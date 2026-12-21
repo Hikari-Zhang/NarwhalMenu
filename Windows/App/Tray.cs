@@ -45,6 +45,10 @@ internal sealed class Tray : IDisposable
 
     const int Callback = 0x8021;
     readonly PanelWindow panel;
+    readonly double panelWidth;
+    Rect anchor, work;
+    int gap;
+    double scale;
     readonly HwndSource source;
     readonly int taskbar = RegisterWindowMessageW("TaskbarCreated");
     readonly ContextMenu menu = new();
@@ -56,6 +60,8 @@ internal sealed class Tray : IDisposable
     public Tray(PanelWindow window)
     {
         panel = window;
+        panelWidth = panel.Width;
+        panel.SizeChanged += PanelSizeChanged;
         var hwnd = new WindowInteropHelper(panel).EnsureHandle();
         source = HwndSource.FromHwnd(hwnd)!;
         source.AddHook(Hook);
@@ -116,8 +122,13 @@ internal sealed class Tray : IDisposable
     nint Hook(nint hwnd, int message, nint w, nint l, ref bool handled)
     {
         if (message == taskbar) Install();
-        if (message == 0x1a || message == 0x31a)
-            panel.Dispatcher.InvokeAsync(() => { App.ApplyTheme(); panel.Render(); });
+        if (message == 0x1a || message == 0x31a || message == 0x7e)
+            panel.Dispatcher.InvokeAsync(() =>
+            {
+                if (panel.IsVisible) UpdateWorkArea();
+                App.ApplyTheme();
+                panel.Render();
+            });
         if (message == 0x218 && w is 7 or 18) panel.Dispatcher.InvokeAsync(panel.Schedule);
         if (message != Callback) return 0;
         handled = true;
@@ -143,30 +154,50 @@ internal sealed class Tray : IDisposable
     public void Show()
     {
         panel.ClosePlugins();
+        UpdateWorkArea();
+        panel.Show();
+        Position();
+        SetForegroundWindow(data.Window);
+        panel.Activate();
+    }
+
+    void UpdateWorkArea()
+    {
         var id = new Identifier { Size = Marshal.SizeOf<Identifier>(), Window = data.Window, Id = 1 };
-        if (Shell_NotifyIconGetRect(ref id, out var anchor) != 0 || anchor.Right <= anchor.Left)
+        if (Shell_NotifyIconGetRect(ref id, out anchor) != 0 || anchor.Right <= anchor.Left)
         {
             GetCursorPos(out var cursor);
             anchor = new Rect { Left = cursor.X, Right = cursor.X, Top = cursor.Y, Bottom = cursor.Y };
         }
         var monitor = MonitorFromPoint(new PointPx { X = anchor.Left, Y = anchor.Top }, 2);
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        if (GetMonitorInfoW(monitor, ref info))
-        {
-            var work = info.Work;
-            double scale = GetDpiForMonitor(monitor, 0, out var dpi, out _) == 0 ? dpi / 96d : 1;
-            int gap = (int)(8 * scale);
-            int width = Math.Min((int)Math.Round(398 * scale), work.Right - work.Left);
-            int height = Math.Min((int)Math.Round(550 * scale), work.Bottom - work.Top - gap * 2);
-            int x = Math.Clamp((anchor.Left + anchor.Right - width) / 2, work.Left, work.Right - width);
-            int y = anchor.Top - height - gap;
-            if (y < work.Top && anchor.Bottom + height + gap <= work.Bottom) y = anchor.Bottom + gap;
-            y = Math.Clamp(y, work.Top + gap, work.Bottom - height - gap);
-            SetWindowPos(data.Window, -1, x, y, width, height, 0x10);
-        }
-        panel.Show();
-        SetForegroundWindow(data.Window);
-        panel.Activate();
+        if (!GetMonitorInfoW(monitor, ref info)) return;
+        work = info.Work;
+        scale = GetDpiForMonitor(monitor, 0, out var dpi, out _) == 0 ? dpi / 96d : 1;
+        gap = (int)Math.Round(8 * scale);
+        panel.Width = Math.Min(panelWidth, (work.Right - work.Left) / scale);
+        panel.SetAvailableHeight((work.Bottom - work.Top - 2 * gap) / scale);
+        Position();
+    }
+
+    void PanelSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (panel.IsVisible) Position();
+    }
+
+    // Reuse the original tray anchor even when the pointer has moved onto a card.
+    // WPF owns the size, so only move the native window here.
+    void Position()
+    {
+        if (scale <= 0) return;
+        int width = (int)Math.Round(panel.Width * scale);
+        int height = (int)Math.Round(Math.Clamp(panel.ActualHeight, panel.MinHeight, panel.MaxHeight) * scale);
+        int x = Math.Clamp((anchor.Left + anchor.Right - width) / 2, work.Left, work.Right - width);
+        int y = anchor.Top - work.Top >= work.Bottom - anchor.Bottom
+            ? anchor.Top - height - gap : anchor.Bottom + gap;
+        y = Math.Clamp(y, work.Top + gap, work.Bottom - height - gap);
+        const int noSize = 0x0001, noActivate = 0x0010;
+        SetWindowPos(data.Window, -1, x, y, 0, 0, noSize | noActivate);
     }
 
     public void Update(bool dim, int count, string tip)
@@ -230,6 +261,7 @@ internal sealed class Tray : IDisposable
 
     public void Dispose()
     {
+        panel.SizeChanged -= PanelSizeChanged;
         retry.Stop();
         source.RemoveHook(Hook);
         Shell_NotifyIconW(2, ref data);

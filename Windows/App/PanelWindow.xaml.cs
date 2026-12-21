@@ -4,6 +4,22 @@ namespace Narwhal;
 
 internal partial class PanelWindow : Window
 {
+    const double BaseHeight = 550;
+    double availableHeight = double.PositiveInfinity;
+
+    internal void SetAvailableHeight(double height)
+    {
+        availableHeight = height;
+        UpdateHeightLimits();
+    }
+
+    void UpdateHeightLimits()
+    {
+        MinHeight = Math.Min(BaseHeight, availableHeight);
+        var limit = Page.Content is Dashboard or MarketView ? BaseHeight * 1.5 : BaseHeight;
+        MaxHeight = Math.Min(limit, availableHeight);
+    }
+
     internal readonly IProviderPlugin Api;
     internal PluginManifest Manifest => Api.Manifest;
     internal PluginOptions Options { get; private set; }
@@ -47,6 +63,7 @@ internal partial class PanelWindow : Window
         Folder = folder;
         Actions = new(api, Path.Combine(folder, "pending.json"));
         InitializeComponent();
+        UpdateHeightLimits();
         InitializePlugins();
         dashboard = new(this);
         market = new(this);
@@ -171,6 +188,7 @@ internal partial class PanelWindow : Window
         if (Page.Content == market) market.Close();
         if (Page.Content == connect) connect.Clear();
         Page.Content = target;
+        UpdateHeightLimits();
         if (target == market && IsVisible) market.Open();
         if (target == connect) connect.Open();
         Schedule();
