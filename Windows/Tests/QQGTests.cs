@@ -10,7 +10,7 @@ public class QQGTests
     static HttpResponseMessage Reply(string data, int status = 200) =>
         new(HttpStatusCode.OK) { Content = new StringContent("{\"status\":" + status + ",\"data\":" + data + "}") };
 
-    static HttpResponseMessage Serve(HttpRequestMessage request)
+    internal static HttpResponseMessage Serve(HttpRequestMessage request)
     {
         Assert.Equal("www.qqg.net", request.RequestUri!.Host);
         Assert.Equal("https", request.RequestUri.Scheme);
@@ -35,6 +35,39 @@ public class QQGTests
                 """{"list":[{"time":30,"total":1073741824,"used":"268435456"},{"time":33,"used":-1,"total":0}]}""",
             _ => throw new InvalidOperationException("Unexpected path")
         });
+    }
+
+    [Fact]
+    public async Task FullUnsignedHostIdsPreserveIdentityAndRequestPaths()
+    {
+        using var api = new QQGPlugin(new FakeHandler(req => req.RequestUri!.AbsolutePath switch
+        {
+            "/api/v1/auth" => Serve(req),
+            "/console/v1/host" => Reply("""
+                {"count":2,"list":[{"id":2147483648,"status":"Suspended"},
+                {"id":"4294967295","module":"mf_cloud","status":"Active"}]}
+                """),
+            "/console/v1/mf_cloud/4294967295/part" => Reply("""{"power_status":"on"}"""),
+            _ => throw new InvalidOperationException("Unexpected path")
+        }));
+        var data = await api.Monitor(Key, default, false, false, new());
+        Assert.Equal(2, data.Instances.Count);
+        var active = Assert.Single(data.Instances, vm => vm.Running);
+        Assert.Equal("4294967295", active.DisplayId);
+        Assert.Equal(Guid.Parse("71716700-0000-4000-8000-0000ffffffff"), active.Id);
+        Assert.Contains(data.Instances, vm => vm.DisplayId == "2147483648");
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("1.5")]
+    [InlineData("4294967296")]
+    public async Task InvalidHostIdRejectsSnapshot(string id)
+    {
+        using var api = new QQGPlugin(new FakeHandler(req => req.Method == HttpMethod.Post
+            ? Serve(req) : Reply("{\"count\":1,\"list\":[{\"id\":" + id + "}]}")));
+        await Assert.ThrowsAsync<CloudError>(() => api.Snapshot(Key, default));
     }
 
     [Fact]

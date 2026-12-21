@@ -46,7 +46,7 @@ public class UiTests
             { Content = new StringContent("{\"code\":0,\"data\":" + body + "}") };
         });
         var vault = new Credentials("WhaleDock-Test/" + Guid.NewGuid());
-        var panel = new PanelWindow(new CloudApi(handler), root, vault, new QQGPlugin())
+        var panel = new PanelWindow(new CloudApi(handler), root, vault, new QQGPlugin(new FakeHandler(QQGTests.Serve)))
         {
             ShowActivated = false,
             Topmost = false,
@@ -209,10 +209,50 @@ public class UiTests
             Assert.True(panel.Live);
             panel.Disconnect();
             Assert.Null(vault.Read());
+
+            var qqg = panel.Registry[QQGPlugin.PluginId].Manifest;
+            panel.Configure(o => { o.Enabled = false; o.Add(qqg, qqg.Ui.Tabs.Single()); });
+            var adding = panel.AddAccount(qqg.Id, "QQG test", "test-token", default, "u@example.test");
+            Render("qqg");
+            Assert.True(adding.IsCompletedSuccessfully, adding.Exception?.Message);
+            var source = Assert.Single(panel.Accounts);
+            panel.SelectTab(panel.VisibleTabs.Single(t => t.Provider == qqg.Id));
+            Assert.Equal("1 / 1", list.Running.Text);
+            var state = source.Data;
+            var vmWithLargeId = Assert.Single(list.Rows.Items.OfType<CardModel>()).Vm with { ExternalId = "4294967295" };
+            var qqgCard = new CardModel(vmWithLargeId, panel, Display.Now, null, source);
+            Assert.Equal("https://www.qqg.net/productdetail.htm?id=4294967295", qqgCard.QQGUrl);
+            Assert.Equal(Visibility.Visible, qqgCard.QQGLink);
+            var accountFile = Path.Combine(root, "read-accounts.json");
+            using (File.Open(accountFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                var failure = Record.Exception(() => panel.EditAccount(source, null));
+                Assert.True(failure is IOException or UnauthorizedAccessException);
+            }
+            Assert.Equal(source.Account, Assert.Single(LocalFiles.Read<List<ReadAccount>>(accountFile, [])));
+            Assert.Same(source, Assert.Single(panel.Accounts));
+            Assert.NotNull(source.Account.Vault.Read());
+            Assert.Same(state, source.Data);
+
+            Click(panel.Reload);
+            Assert.True(source.Busy);
+            Assert.Equal("同步中…", Assert.Single(list.Rows.Items.OfType<AccountHeader>()).Stamp);
+            Assert.False(panel.Reload.IsEnabled);
+            Render("qqgRefreshed");
+            Assert.False(source.Busy);
+            Assert.True(panel.Reload.IsEnabled);
+            Assert.NotSame(state, source.Data);
+            Assert.NotEqual("同步中…", Assert.Single(list.Rows.Items.OfType<AccountHeader>()).Stamp);
+            panel.EditAccount(source, null);
+            Assert.Empty(panel.Accounts);
+            Assert.Empty(LocalFiles.Read<List<ReadAccount>>(accountFile, [source.Account]));
+            Assert.Null(source.Account.Vault.Read());
+            Assert.Null(source.Data);
         }
         finally
         {
             panel.Stop();
+            foreach (var source in panel.Accounts) source.Account.Vault.Delete();
             vault.Delete();
             panel.Close();
             app.Shutdown();

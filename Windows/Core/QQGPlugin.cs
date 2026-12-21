@@ -117,7 +117,7 @@ public sealed class QQGPlugin : IProviderPlugin
 
     async Task<Snapshot> Fetch(string jwt, CancellationToken ct, bool metrics, bool traffic)
     {
-        var hosts = new Dictionary<int,JsonElement>();
+        var hosts = new Dictionary<uint, JsonElement>();
         int? total = null;
         for (int page = 1; ; ++page)
         {
@@ -128,7 +128,8 @@ public sealed class QQGPlugin : IProviderPlugin
             if (total != count || list.ValueKind != JsonValueKind.Array) throw CloudError.Incomplete();
             foreach (var host in list.EnumerateArray())
             {
-                if (Integer(host, "id") is not int id || id <= 0 || !hosts.TryAdd(id, host)) throw CloudError.Incomplete();
+                if (!uint.TryParse(Field(host, "id").ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var id)
+                    || id == 0 || !hosts.TryAdd(id, host)) throw CloudError.Incomplete();
             }
             if (hosts.Count == count) break;
             if (hosts.Count > count || list.GetArrayLength() == 0) throw CloudError.Incomplete();
@@ -171,7 +172,7 @@ public sealed class QQGPlugin : IProviderPlugin
         }
         return best;
     }
-    static Instance Map(int id, JsonElement host, JsonElement part, JsonElement flow, JsonElement cpu, JsonElement memory, string? notice)
+    static Instance Map(uint id, JsonElement host, JsonElement part, JsonElement flow, JsonElement cpu, JsonElement memory, string? notice)
     {
         var c = Latest(cpu, false);
         var m = Latest(memory, true);

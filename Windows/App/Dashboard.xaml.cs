@@ -42,7 +42,9 @@ internal sealed class CardModel(Instance vm, PanelWindow app, DateTimeOffset now
         }
     }
     bool IsQQG => source?.Account.Provider == QQGPlugin.PluginId;
-    public Visibility QQGLink => ShowIf(IsQQG && vm.ExternalId != null);
+    public string? QQGUrl => IsQQG && uint.TryParse(vm.ExternalId, out var id) && id > 0
+        ? $"https://www.qqg.net/productdetail.htm?id={id}" : null;
+    public Visibility QQGLink => ShowIf(QQGUrl != null);
     public string? SampleNotice
     {
         get
@@ -238,8 +240,7 @@ internal partial class Dashboard : UserControl
     }
     void QQGClick(object s, RoutedEventArgs e)
     {
-        if (Card(s).QQGLink == Visibility.Visible && int.TryParse(Card(s).Vm.ExternalId, out int id) && id > 0)
-            Browse($"https://www.qqg.net/productdetail.htm?id={id}");
+        if (Card(s).QQGUrl is { } url) Browse(url);
     }
     void Commands(object s, RoutedEventArgs e) => app.Terminal(Card(s).Vm);
     void Renew(object s, RoutedEventArgs e) => app.Begin(Card(s).Vm, Operation.Renew);

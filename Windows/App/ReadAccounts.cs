@@ -23,6 +23,7 @@ internal sealed class ReadConnection(ReadAccount account, IProviderPlugin plugin
         plugin.Monitor(key, ct, Account.Metrics, Account.Traffic, session);
     CancellationTokenSource? request;
     public bool Busy => request != null;
+    public bool CanRefresh(DateTimeOffset now) => !Busy && !Account.Paused && now >= Clock.RetryAt;
     public void Stop(bool clear)
     {
         var old = request;
@@ -50,7 +51,7 @@ internal sealed class ReadConnection(ReadAccount account, IProviderPlugin plugin
     }
     public async void Fetch(Action changed)
     {
-        if (Busy || Account.Paused || Now < Clock.RetryAt) return;
+        if (!CanRefresh(Now)) return;
         using var token = new CancellationTokenSource();
         request = token;
         try
@@ -125,16 +126,27 @@ internal partial class PanelWindow
     {
         var list = accounts.Select(x => x.Account).ToList();
         int index = accounts.IndexOf(row);
-        if (value != null) list[index] = value;
+        if (value != null)
+        {
+            list[index] = value;
+            LocalFiles.Save(AccountFile, list);
+            row.Change(value);
+        }
         else
         {
-            row.Account.Vault.Delete();
             list.RemoveAt(index);
+            // Commit the list first. A locked file must leave the credential and live session intact.
+            LocalFiles.Save(AccountFile, list);
+            try { row.Account.Vault.Delete(); }
+            catch
+            {
+                list.Insert(index, row.Account);
+                LocalFiles.Save(AccountFile, list);
+                throw;
+            }
             row.Stop(true);
+            accounts.RemoveAt(index);
         }
-        LocalFiles.Save(AccountFile, list);
-        if (value == null) accounts.Remove(row);
-        else row.Change(value);
         Home();
     }
 

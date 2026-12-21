@@ -199,13 +199,17 @@ internal partial class PanelWindow : Window
     {
         if (CanConnect(vm) && Data!.Instances.Any(x => ReferenceEquals(x, vm)) && Page.Content == dashboard) Navigate(new TerminalView(this, vm));
     }
+    bool CanRefreshPrimary(DateTimeOffset now) => !Busy && (IsDemo || Live && now >= Clock.RetryAt);
+
     internal void RefreshActive()
     {
         if (Page.Content == market) market.Refresh();
         else if (Page.Content == dashboard || Page.Content == connect)
         {
-            if (IsVisible) foreach (var row in ActiveAccounts) row.Fetch(Schedule);
-            Fetch();
+            if (!IsVisible) return;
+            foreach (var row in ActiveAccounts) row.Fetch(Schedule);
+            if (CanRefreshPrimary(Now)) Fetch();
+            else Render();
         }
     }
     internal void Schedule()
@@ -274,8 +278,8 @@ internal partial class PanelWindow : Window
         Gear.Visibility = ShowIf(!settings);
         Gear.IsEnabled = !validating;
         Reload.Visibility = ShowIf(main || shop && !IsDemo);
-        Reload.IsEnabled = shop ? market.CanRefresh : Multiple || !Busy && now >= Clock.RetryAt;
-        Reload.Content = (shop ? market.Loading : Busy) ? "\uE895" : "\uE72C";
+        Reload.IsEnabled = shop ? market.CanRefresh : CanRefreshPrimary(now) || ActiveAccounts.Any(x => x.CanRefresh(now));
+        Reload.Content = (shop ? market.Loading : Busy || ActiveAccounts.Any(x => x.Busy)) ? "\uE895" : "\uE72C";
         Stamp.Visibility = ShowIf(!IsDemo);
         Stamp.Text = shop ? market.Status : Multiple ? hint : !Live ? "未连接" : Clock.Blocked ? "验证未通过" :
             Data == null ? (Busy ? "正在同步…" : "待同步") : $"{(dim ? "上次更新" : "更新于")} {Data.Fetched.LocalDateTime:HH:mm:ss}";
